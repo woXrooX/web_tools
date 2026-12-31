@@ -380,7 +380,7 @@ class LessonsView {
 				this.refresh();
 			}, this.#brief);
 			this.refresh();
-			answer = await LessonsHost.check(lesson.id, index, this.#page.project(), typed);
+			answer = await LessonsHost.check(lesson.id, index, this.#page.current(), typed);
 			clearTimeout(run.timer);
 			if (sequence !== run.sequence || !answer) return;
 			run.on = false;

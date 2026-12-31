@@ -102,7 +102,7 @@
 	  name of each terminal, in order, and the two pins, { pins, label, text }, between which its voltage is read. Its reading gives
 	  the current into each pin (#pin_reading), and its leads run straight from each terminal.
 	- supply_pins: for a chip with voltages, the places of the pins that it takes its supply from, { power, ground }, ground those that are to be on ground. Its model holds only with a supply, so one that has none at one of them is not wired up yet (Unwired.js), and a new block's pin at one of them is a Supply or a Ground (Blocks.js).
-	- motor (roadmap step 4.9): for a motor, what of its shaft a probe can read, in the order its panel offers it: keys of shaft.
+	- motor (roadmap step 4.9): for a motor, what of its shaft a probe can read, in the order its panel offers it: keys of inner_probes.
 	- text, for a value field: it holds text, an expression (text_problem), not a number. expression: true for the
 	  behavioral source, whose elements carry it to Circuit.compile, which finds the nets and parts it names.
 	  net: true for one that holds the name of a net instead (text_problem).
@@ -253,16 +253,17 @@ class Parts {
 	];
 
 	/*
-		What a motor's shaft has that a probe can read (roadmap step 4.9): its speed, in rpm; the torque that its current makes, before friction
+		What a part has inside, beside voltages, currents and its power, that a probe can read (has_probed). A motor's shaft (roadmap step 4.9): its speed, in rpm; the torque that its current makes, before friction
 		and load, in N·m; and its angle, in degrees, from the start of the run. And of a stepper (step 4.11) the angle that its currents ask for,
-		counted from there too. Each is one of the measurements of the motor's element of that kind (Motors.js, measure) times factor. A
-		motor's type has the ones of its shaft in motor.
+		counted from there too. A motor's type has the ones of its shaft in motor. Of a part that warms up from its own power (heated) its chip's temperature, in °C.
+		Each is one of the measurements of the part's element of that kind (Motors.js and Heat.js, measure) times factor.
 	*/
-	static shaft = {
+	static inner_probes = {
 		speed: { kind: "rotor", quantity: "second", factor: 30 / Math.PI },
 		torque: { kind: "rotor", quantity: "current", factor: 1 },
 		angle: { kind: "rotor", quantity: "voltage", factor: 180 / Math.PI },
-		asked_angle: { kind: "field", quantity: "voltage", factor: 180 / Math.PI }
+		asked_angle: { kind: "field", quantity: "voltage", factor: 180 / Math.PI },
+		temperature: { kind: "heat", quantity: "second", factor: 1 }
 	};
 
 	// The most characters a text field's text has (roadmap step 4.2: a behavioral source's expression).
@@ -713,7 +714,7 @@ class Parts {
 			body: [1.4, 2.6],
 			box: [0, -0.7, 4, 0.7],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("1N4148"),
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: () => Parts.#diode_symbol(),
@@ -732,7 +733,7 @@ class Parts {
 			body: [1.4, 2.6],
 			box: [0, -0.7, 4, 0.7],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("1N4001"),
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: () => Parts.#diode_symbol(),
@@ -752,7 +753,7 @@ class Parts {
 			body: [1.4, 2.6],
 			box: [0, -0.7, 4, 0.7],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("1N5817"),
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: () => Parts.#diode_symbol("schottky"),
@@ -774,7 +775,7 @@ class Parts {
 			body: [1.4, 2.6],
 			box: [0, -0.7, 4, 0.7],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("1N4733A"),
 			readings: "Voltage: its anode minus its cathode, so about −5.1 V where it regulates. Current: into its anode, negative there. Power: absorbed. Nets: of its anode, then of its cathode.",
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_subcircuit(part, nodes),
@@ -808,7 +809,7 @@ class Parts {
 			box: [0, -2, 2.6, 2],
 			caption: [4.2, 0.6],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("2N3904"),
 			live_rows: () => Parts.#transistor_rows(),
 			readings: "C to E: the collector's voltage minus the emitter's. B to E: the base's minus the emitter's. Into B, C and E: the current into each; they add up to zero. Power: absorbed, from the collector and the base. Nets: of its base, collector and emitter. A PNP's voltages and currents are the other way round: negative while it conducts.",
 			about: null,
@@ -833,7 +834,7 @@ class Parts {
 			box: [0, -2, 2.6, 2],
 			caption: [4.2, 0.6],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("2N2222A"),
 			live_rows: () => Parts.#transistor_rows(),
 			readings: "C to E: the collector's voltage minus the emitter's. B to E: the base's minus the emitter's. Into B, C and E: the current into each; they add up to zero. Power: absorbed, from the collector and the base. Nets: of its base, collector and emitter. A PNP's voltages and currents are the other way round: negative while it conducts.",
 			about: null,
@@ -858,7 +859,7 @@ class Parts {
 			box: [0, -2, 2.6, 2],
 			caption: [4.2, 0.6],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("2N3906"),
 			live_rows: () => Parts.#transistor_rows(),
 			readings: "C to E: the collector's voltage minus the emitter's. B to E: the base's minus the emitter's. Into B, C and E: the current into each; they add up to zero. Power: absorbed, from the collector and the base. Nets: of its base, collector and emitter. A PNP's voltages and currents are the other way round: negative while it conducts.",
 			about: null,
@@ -915,7 +916,7 @@ class Parts {
 			box: [0, -4, 6, 2],
 			caption: [5, -3],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("LM741"),
 			live_rows: () => Parts.#opamp_rows(true),
 			readings: "Output: its voltage from ground. Inputs: the + input minus the − input. Into each input, each supply pin and the output: the current into it; they add up to zero. Power: absorbed, what the op-amp dissipates. Nets: of its + input, − input, V+, V− and output.",
 			about: null,
@@ -943,7 +944,7 @@ class Parts {
 			box: [0, -1, 6, 2],
 			caption: [3, -1.7],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("LM7805"),
 			live_rows: () => [
 				{ label: "Output", key: "output", unit: "volt" },
 				{ label: "Input", key: "input", unit: "volt" },
@@ -989,7 +990,7 @@ class Parts {
 			box: [0, -1, 8, 9],
 			caption: [6.8, -0.9],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("TLC555"),
 			live_rows: () => [
 				{ label: "Output", key: "output", unit: "volt" },
 				{ label: "Supply", key: "voltage", unit: "volt" },
@@ -1032,7 +1033,7 @@ class Parts {
 			box: [0, -1, 10, 15],
 			caption: [8.8, -0.9],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("L293D"),
 			live_rows: () => Parts.#driver_rows([["1Y", 2], ["2Y", 4], ["3Y", 9], ["4Y", 10]], [["VCC1", 12], ["VCC2", 6]]),
 			readings: "1Y to 4Y: each output's voltage from the ground pins; about 1 V or more under VCC2 while it is high and over ground while it is low, more with more current. Into 1Y to 4Y: the current into each, negative while the output feeds its load. VCC1 and VCC2: its supplies' voltages, and the current into each. Power: what the chip turns into heat. Nets: of its terminals in the order of its pins, the four ground pins being one: 1,2EN, 1A, 1Y, ground, 2Y, 2A, VCC2, 3,4EN, 3A, 3Y, 4Y, 4A, VCC1.",
 			about: null,
@@ -1059,7 +1060,7 @@ class Parts {
 			box: [0, -1, 10, 17],
 			caption: [7.2, -0.9],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields("ULN2003A"),
 			live_rows: () => Parts.#driver_rows([["1C", 15], ["2C", 14], ["3C", 13], ["4C", 12], ["5C", 11], ["6C", 10], ["7C", 9]], [["COM", 8]]),
 			readings: "1C to 7C: each output's voltage from E; about 1 V while its switch is on. Into 1C to 7C: the current that each takes to ground. COM: its voltage from E, and the current into it, negative while a clamp diode carries one. Power: what the chip turns into heat. Nets: of its pins 1 to 16.",
 			about: null,
@@ -1175,7 +1176,7 @@ class Parts {
 			quick: [],
 			values: [
 				{ key: "output", label: "Sets", unit: "none", initial: "voltage", choices: [{ value: "voltage", label: "Voltage", aliases: "v" }, { value: "current", label: "Current", aliases: "i" }], aliases: "type" },
-				{ key: "expression", label: "Expression", unit: "none", text: true, dc: false, initial: "5 * sin(2 * pi * 1k * time)", aliases: "formula value function", hint: "In volts or amperes. V(NAME): the voltage of the net a net label names; V(A, B): from B to A; I(V1): the current into the first terminal of a voltage source, an inductor or a switch; time: in seconds. + - * / ^, comparisons, a ? b : c, pi, and " + Object.keys(Expression.functions).join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m; M is milli. Example: V(IN) * V(IN) / 10." }
+				{ key: "expression", label: "Expression", unit: "none", text: true, dc: false, initial: "5 * sin(2 * pi * 1k * time)", aliases: "formula value function", hint: "In volts or amperes. V(NAME): the voltage of the net a net label names; V(A, B): from B to A; I(V1): the current into the first terminal of a voltage source, an inductor or a switch; time: in seconds; temper: the circuit's temperature, in °C. + - * / ^, comparisons, a ? b : c, pi, and " + Object.keys(Expression.functions).join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m; M is milli. Example: V(IN) * V(IN) / 10." }
 			],
 			about: ["Its voltage, or its current from the first terminal through itself to the second (the arrow), is the expression, at every instant. + is the first terminal.", "SPICE's B source: the simulator uses the expression's exact derivatives. A sharp corner in time is only as sharp as the time step; for edges, use a pulse source.", "Where the expression has no finite value, as a division by 0 or the logarithm of a negative number, the simulation stops and says so."],
 			elements: (part, nodes) => [{ id: part.id, kind: "behavioral", output: part.values.output, nodes: nodes, expression: part.values.expression }],
@@ -1380,9 +1381,36 @@ class Parts {
 		return this.types[part.type];
 	}
 
-	// Whether a part of a type has what a kind of probe reads (roadmap step 4.9): something of a shaft (shaft) only a motor that has it, anything else every part.
+	// Whether a part of a type has what a kind of probe reads (roadmap step 4.9): something of a shaft only a motor that has it, a temperature only a part that warms up, anything else every part.
 	static has_probed(type, kind) {
-		return !Object.hasOwn(this.shaft, kind) || (this.types[type].motor || []).includes(kind);
+		if (!Object.hasOwn(this.inner_probes, kind)) return true;
+		return kind === "temperature" ? this.heated(type) : (this.types[type].motor || []).includes(kind);
+	}
+
+	// Whether the parts of a type warm up from their own power where the circuit's setting heat has them do so: those whose card says how (Models.js, thermal).
+	static heated(type) {
+		const { model } = this.types[type];
+		return Boolean(model && Models.card(model).thermal);
+	}
+
+	// Whether a part does with these settings of the circuit: not one that is held at a temperature of its own.
+	static warms_up(part, settings) {
+		return Boolean(settings && settings.heat) && part.values.temperature !== "own" && this.heated(part.type);
+	}
+
+	// The parts that do (heated), in the library's order, by the names on their cards: "2N3904, … and ULN2003A".
+	static heated_names() {
+		const names = [];
+		for (const type of this.order)
+			if (this.heated(type)) names.push(Models.card(this.types[type].model).name);
+		return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+	}
+
+	// What the circuit's setting heat does, in words, under its field: undefined where it is off, or one of Heat.starts.
+	static heat_text(heat) {
+		if (!heat) return "Every part stays at the circuit's temperature, whatever power it takes up. On, these warm up from their own power and behave as hot as they are: " + this.heated_names() + '.';
+		const start = heat === "cold" ? "A run starts with them no warmer than that, and they take seconds to minutes to warm up: a speed of 1 s per second shows it." : "A run starts with them as warm as they get at the operating point, or cold where one of them has no temperature at which it stays.";
+		return this.heated_names() + " warm up from their own power, by their datasheets, and behave as hot as they are. The circuit's temperature is the air's. " + start + " A part's panel has its chip's temperature, and a probe reads it. No part warms another, and none has a heat sink.";
 	}
 
 	/*
@@ -1988,11 +2016,14 @@ class Parts {
 	}
 
 	/*
-		Engine elements for a part, given the node of each terminal. Their ids start with the part's id.
+		Engine elements for a part, given the node of each terminal. Their ids start with the part's id. After them the heat of one that warms up from its own power (warms_up), which is the last then.
 		Returns null when a terminal is open, which the caller reports instead.
 	*/
 	static elements(part, nodes, settings = null) {
-		return this.types[part.type].elements(part, nodes, settings).map((element) => Object.assign(element, { part: part.id }));
+		const elements = this.types[part.type].elements(part, nodes, settings);
+		if (this.warms_up(part, settings)) elements.push(Heat.element(part.id, nodes, elements, Models.stages(Models.card(this.types[part.type].model)), settings.heat === "cold"));
+		for (const element of elements) element.part = part.id;
+		return elements;
 	}
 
 	/*
@@ -2001,25 +2032,20 @@ class Parts {
 		two terminals reads itself (its type's reading), adding terminals, the current into each of its terminals, in
 		order (Circuit.flows and the current dots use them); a potentiometer's is #pot_reading, a transistor's, an op-amp's
 		and a controlled source's #pin_reading, which takes volts, the voltage of each terminal from ground, in order. A
-		gate-level part (roadmap step 6.3) takes logic too, what its pins have (Circuit.logic_values).
+		gate-level part (roadmap step 6.3) takes logic too, what its pins have (Circuit.logic_values). One that warms up from its own power has temperature too, its chip's, in °C.
 	*/
 	static reading(part, results, elements, volts = null, logic = null) {
-		const definition = this.types[part.type];
-		// Who asks for the currents' signs alone gives no volts (reading_signs).
-		const from_ground = volts || new Array(this.offsets(part).length).fill(0);
-		if (part.switched && !definition.block) return SwitchBlocks.reading(part, (id) => results.measure(id), from_ground, logic);
-		if (definition.reading) return definition.reading(part, (id) => results.measure(id), from_ground, elements, logic);
-		let current = 0;
-		let power = 0;
-		let voltage = 0;
-		for (const element of elements) {
-			const measured = results.measure(element.id);
-			if (!measured) continue;
-			current += measured.current;
-			power += measured.power;
-			voltage = measured.voltage;
-		}
-		return { voltage: voltage, current: current, power: power };
+		const reading = this.#own_reading(part, results, elements, volts, logic);
+		const heat = this.heat_of(elements);
+		const warm = heat ? results.measure(heat.id) : null;
+		if (warm) reading.temperature = warm.second;
+		return reading;
+	}
+
+	// The element that warms a part up, among its elements, or null: the last one, where it is one (elements).
+	static heat_of(elements) {
+		const last = elements && elements.length ? elements[elements.length - 1] : null;
+		return last && last.kind === "heat" ? last : null;
 	}
 
 	// Whether a part is a push button: closed only while it is held (state, momentary).
@@ -2088,8 +2114,9 @@ class Parts {
 		either. window: 0, passed at once, or the seconds it is averaged over (averaging). note: which rating it is,
 		where max alone does not say. margin: how far past max it must go. say(value, steady): the sentence, where the usual one
 		(damage_text) does not fit. leaves: true for one that is no such rating but where its model ends, past which a real part does
-		something else (roadmap step 8.5, Damage.js); beside: true for one of those that is told beside the first of them. Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
-		measurement limits), and a 7805's dissipation, which it limits itself.
+		something else (roadmap step 8.5, Damage.js); beside: true for one of those that is told beside the first of them. heat: true for a dissipation that stands for how hot the chip gets from it: where that is
+		simulated (Heat.js) the chip's own temperature is watched instead (#chip_limit), which reads nothing elsewhere. Not listed: what is no absolute maximum (a potentiometer's ratings, a meter's
+		measurement limits), and a 7805's dissipation and temperature, which it limits itself.
 	*/
 	static limits(part) {
 		const definition = this.types[part.type];
@@ -2113,25 +2140,11 @@ class Parts {
 		The live readings a part's panel lists, in order, each { label, key, unit, index, measured }: key names a value of
 		its reading (reading), and index, when given, one of that list (a terminal's current). measured marks those a
 		tap with the measure tool pins on the board (roadmap step 2.6): every current and the power, read from the same
-		reading as the panel's, so both show the same numbers. switched: whether it runs as a switch (roadmap step 6.6, Circuit.switched).
+		reading as the panel's, so both show the same numbers. switched: whether it runs as a switch (roadmap step 6.6, Circuit.switched); warm: whether its own power warms it up (heat_of).
 	*/
-	static live_rows(part, switched = false) {
-		const definition = this.types[part.type];
-		if (switched && !definition.block) return SwitchBlocks.live_rows(part);
-		if (definition.live_rows) return definition.live_rows(part, switched);
-		if (this.offsets(part).length === 3) return [
-			{ label: "Across", key: "voltage", unit: "volt" },
-			{ label: "Wiper", key: "wiper", unit: "volt" },
-			{ label: "Into 1", key: "terminals", index: 0, unit: "ampere", measured: true },
-			{ label: "Into 2", key: "terminals", index: 1, unit: "ampere", measured: true },
-			{ label: "Into 3", key: "terminals", index: 2, unit: "ampere", measured: true },
-			{ label: "Power", key: "power", unit: "watt", measured: true }
-		];
-		return [
-			{ label: "Voltage", key: "voltage", unit: "volt" },
-			{ label: "Current", key: "current", unit: "ampere", measured: true },
-			{ label: "Power", key: "power", unit: "watt", measured: true }
-		];
+	static live_rows(part, switched = false, warm = false) {
+		const rows = this.#own_rows(part, switched);
+		return warm ? rows.concat([{ label: "Chip", key: "temperature", unit: "celsius", measured: true }]) : rows;
 	}
 
 	// A live row's value in a reading (live_rows).
@@ -2227,6 +2240,59 @@ class Parts {
 
 
 	/////////// Helpers
+
+	// A part's reading but for its temperature (reading).
+	static #own_reading(part, results, elements, volts, logic) {
+		const definition = this.types[part.type];
+		// Who asks for the currents' signs alone gives no volts (reading_signs).
+		const from_ground = volts || new Array(this.offsets(part).length).fill(0);
+		if (part.switched && !definition.block) return SwitchBlocks.reading(part, (id) => results.measure(id), from_ground, logic);
+		if (definition.reading) return definition.reading(part, (id) => results.measure(id), from_ground, elements, logic);
+		let current = 0;
+		let power = 0;
+		let voltage = 0;
+		for (const element of elements) {
+			// A heat's current is a power, and the power is its elements' (Heat.js).
+			const measured = element.kind === "heat" ? null : results.measure(element.id);
+			if (!measured) continue;
+			current += measured.current;
+			power += measured.power;
+			voltage = measured.voltage;
+		}
+		return { voltage: voltage, current: current, power: power };
+	}
+
+	// A part's live rows but for its chip's temperature (live_rows).
+	static #own_rows(part, switched) {
+		const definition = this.types[part.type];
+		if (switched && !definition.block) return SwitchBlocks.live_rows(part);
+		if (definition.live_rows) return definition.live_rows(part, switched);
+		if (this.offsets(part).length === 3) return [
+			{ label: "Across", key: "voltage", unit: "volt" },
+			{ label: "Wiper", key: "wiper", unit: "volt" },
+			{ label: "Into 1", key: "terminals", index: 0, unit: "ampere", measured: true },
+			{ label: "Into 2", key: "terminals", index: 1, unit: "ampere", measured: true },
+			{ label: "Into 3", key: "terminals", index: 2, unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+		return [
+			{ label: "Voltage", key: "voltage", unit: "volt" },
+			{ label: "Current", key: "current", unit: "ampere", measured: true },
+			{ label: "Power", key: "power", unit: "watt", measured: true }
+		];
+	}
+
+	// The highest temperature that the chip of a part that warms up stands (limits), by its card.
+	static #chip_limit(part) {
+		const { max } = Models.card(this.types[part.type].model).thermal;
+		return { what: "chip's temperature", unit: "celsius", read: { element: Heat.suffix, quantity: "second" }, way: 1, max: max, window: 0, say: (value, steady) => "Its chip " + (steady ? "was at " + Units.format(value, "celsius", 3) + " from the start, past" : "got hotter than") + " its absolute maximum of " + Units.format(max, "celsius") + '.' };
+	}
+
+	// What there is to say of the heat in a reading (checks): the chip's temperature where it is simulated, else its dissipation, in words, against the rating that stands for it, null for a part that has none.
+	static #heat_checks(issues, part, reading, what, rating) {
+		if (reading.temperature !== undefined) this.#past(issues, "Its chip's temperature", reading.temperature, Models.card(this.types[part.type].model).thermal.max, "celsius");
+		else if (rating) this.#past(issues, what, reading.power, rating, "watt");
+	}
 
 	// The names of every type (see type_named), built once: the types are fixed while the page runs.
 	static #names() {
@@ -2423,13 +2489,14 @@ class Parts {
 		return shapes;
 	}
 
-	// A regulator's ratings (roadmap step 4.7): its input, and the heat it sheds without a heat sink; its own current limit bounds the rest.
+	// A regulator's ratings (roadmap step 4.7): its input, and the heat it sheds without a heat sink, or where that is simulated whether it is so hot that it switches itself off; its own current limit bounds the rest.
 	static #regulator_checks(part, reading) {
-		const ratings = Models.card(this.types[part.type].model).ratings;
+		const { ratings, thermal } = Models.card(this.types[part.type].model);
 		const issues = [];
 		this.#past(issues, "Input voltage", reading.input, ratings.supply_input_voltage, "volt");
 		if (reading.input < -0.5) issues.push({ level: "maximum", message: "Its input is below its ground: the supply is the wrong way round. A real one would be destroyed." });
-		if (reading.power > ratings.power_without_heat_sink) issues.push({ level: "rating", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ". Without a heat sink it takes " + Units.format(ratings.power_without_heat_sink, "watt", 3) + " in 25 °C air; past that a real one shuts down, which is not modeled." });
+		if (reading.temperature > thermal.shutdown) issues.push({ level: "rating", message: "Its chip is at " + Units.format(reading.temperature, "celsius", 4) + ". Past " + Units.format(thermal.shutdown, "celsius") + " it switches itself off, so its output gives only as much as keeps it there." });
+		else if (reading.temperature === undefined && reading.power > ratings.power_without_heat_sink) issues.push({ level: "rating", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ". Without a heat sink it takes " + Units.format(ratings.power_without_heat_sink, "watt", 3) + " in 25 °C air; past that a real one gets so hot that it switches itself off. Heat in the simulation's settings has it do so here." });
 		return issues;
 	}
 
@@ -2553,7 +2620,7 @@ class Parts {
 		specifies it for, its outputs' current either way, and the heat it sheds without a heat sink.
 	*/
 	static #l293d_checks(part, reading) {
-		const { ratings, supplies } = Models.card(this.types[part.type].model);
+		const { ratings, supplies, thermal } = Models.card(this.types[part.type].model);
 		const issues = [];
 		const [logic, load] = [reading.pins[12], reading.pins[6]];
 		this.#past(issues, "Its logic supply, VCC1:", logic, ratings.driver_logic_voltage, "volt");
@@ -2568,11 +2635,15 @@ class Parts {
 			this.#past(issues, "Current into " + name + ':', reading.terminals[terminal], ratings.driver_output_current, "ampere");
 			this.#past(issues, "Current out of " + name + ':', -reading.terminals[terminal], ratings.driver_output_current, "ampere");
 		}
-		if (reading.power > ratings.power_without_heat_sink) issues.push({ level: "rating", message: "Turns " + Units.format(reading.power, "watt", 3) + " into heat. Without a heat sink it takes " + Units.format(ratings.power_without_heat_sink, "watt", 3) + " in 25 °C air; past that a real one lets go of its outputs, which is not modeled." });
+		if (reading.temperature > thermal.max) issues.push({ level: "rating", message: "Its chip is at " + Units.format(reading.temperature, "celsius", 3) + ", more than the " + Units.format(thermal.max, "celsius") + " that its datasheet allows; a real one lets go of its outputs when it is too hot, which is not modeled." });
+		else if (reading.temperature === undefined && reading.power > ratings.power_without_heat_sink) issues.push({ level: "rating", message: "Turns " + Units.format(reading.power, "watt", 3) + " into heat. Without a heat sink it takes " + Units.format(ratings.power_without_heat_sink, "watt", 3) + " in 25 °C air; past that a real one lets go of its outputs, which is not modeled." });
 		return issues;
 	}
 
-	// The L293D's absolute maximums (limits): its supplies, either way round, its inputs, how far an output goes past VCC2 or below ground, and each output's current, for good and for a moment.
+	/*
+		The L293D's absolute maximums (limits): its supplies, either way round, its inputs, how far an output goes past VCC2 or below ground, and each output's current, for good and for a moment.
+		Its chip's temperature damages nothing, as a real one lets go of its outputs then; at what temperature its datasheet does not say, so there its model ends (leaves).
+	*/
 	static #l293d_limits(part) {
 		const ratings = Models.card(this.types[part.type].model).ratings;
 		const from_ground = (terminal) => ({ volts: [[terminal, 1], [3, -1]] });
@@ -2590,6 +2661,8 @@ class Parts {
 				{ what: name + "'s current", unit: "ampere", read: { current: terminal }, way: 0, max: ratings.driver_output_current, window: this.averaging, note: "continuous" },
 				{ what: name + "'s current", unit: "ampere", read: { current: terminal }, way: 0, max: ratings.driver_peak_current, window: 100e-6, note: ratings.driver_peak_condition }
 			);
+		const chip = this.#chip_limit(part);
+		limits.push(Object.assign(chip, { leaves: true, say: (value, steady) => "Its chip " + (steady ? "was at " + Units.format(value, "celsius", 3) + " from the start, past" : "got hotter than") + " the " + Units.format(chip.max, "celsius") + " that its datasheet allows. A real one lets go of all its outputs when it is too hot, but the datasheet does not say when, so this one goes on." }));
 		return limits;
 	}
 
@@ -2603,7 +2676,7 @@ class Parts {
 			this.#past(issues, "Current into " + index + "C:", reading.terminals[terminal], ratings.driver_output_current, "ampere");
 		}
 		this.#past(issues, "Current of all outputs, out of E:", -reading.terminals[7], ratings.driver_ground_current, "ampere");
-		this.#past(issues, "Power", reading.power, ratings.power, "watt");
+		this.#heat_checks(issues, part, reading, "Power", ratings.power);
 		return issues;
 	}
 
@@ -2622,7 +2695,8 @@ class Parts {
 		}
 		limits.push(
 			{ what: "current of all outputs together, out of E", unit: "ampere", read: { current: 7 }, way: -1, max: ratings.driver_ground_current, window: this.averaging },
-			{ what: "power", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging }
+			{ what: "power", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging, heat: true },
+			this.#chip_limit(part)
 		);
 		return limits;
 	}
@@ -2743,7 +2817,7 @@ class Parts {
 	static #read_shaft(part, measure, reading) {
 		const suffixes = { rotor: Rotor.suffix, field: Field.suffix };
 		for (const key of this.types[part.type].motor) {
-			const { kind, quantity, factor } = this.shaft[key];
+			const { kind, quantity, factor } = this.inner_probes[key];
 			reading[key] = measure(part.id + suffixes[kind])[quantity] * factor;
 		}
 	}
@@ -2996,7 +3070,7 @@ class Parts {
 			// Above the arrows of its light.
 			caption: [2, -1.85],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields(model),
 			about: null,
 			elements: (part, nodes) => Parts.#vendor_diode(part, nodes),
 			symbol: (part, live) => {
@@ -3053,6 +3127,7 @@ class Parts {
 		else if (forward > ratings.forward_current) issues.push({ level: "maximum", message: "Forward current " + Units.format(forward, "ampere", 3) + " exceeds the absolute maximum continuous " + Units.format(ratings.forward_current, "ampere", 3) + '.' + (ratings.peak_forward_current ? " Only short pulses up to " + Units.format(ratings.peak_forward_current, "ampere", 3) + " are allowed (" + ratings.peak_condition + ")." : '') });
 		if (reverse > ratings.reverse_voltage) issues.push({ level: "maximum", message: "Reverse voltage " + Units.format(reverse, "volt", 3) + " exceeds the absolute maximum of " + Units.format(ratings.reverse_voltage, "volt", 3) + '.' });
 		if (ratings.power && reading.power > ratings.power) issues.push({ level: "maximum", message: "Dissipates " + Units.format(reading.power, "watt", 3) + ", over the absolute maximum " + Units.format(ratings.power, "watt", 3) + '.' });
+		if (this.heated(part.type)) this.#heat_checks(issues, part, reading, '', null);
 		return issues;
 	}
 
@@ -3082,6 +3157,7 @@ class Parts {
 		if (ratings.zener_surge_current) limits.push({ what: "Zener current", unit: "ampere", read: { current: 0 }, way: -1, max: ratings.zener_surge_current, window: 0, note: "one surge, " + ratings.zener_surge_condition });
 		if (ratings.reverse_voltage) limits.push({ what: "reverse voltage", unit: "volt", read: { volts: [[0, 1], [1, -1]] }, way: -1, max: ratings.reverse_voltage, window: 0 });
 		if (ratings.power) limits.push({ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: window });
+		if (this.heated(part.type)) limits.push(this.#chip_limit(part));
 		return limits;
 	}
 
@@ -3106,12 +3182,45 @@ class Parts {
 		}
 		else {
 			lines.push([entry.kind, ". The Gummel-Poon model, as ngspice computes it, with the manufacturer's parameters: gain that falls at low and high current, the Early effect, saturation, junction and diffusion charge, series resistances."]);
-			lines.push(["Not modeled: breakdown (past its ratings the tool shows it damaged instead), self-heating, flicker noise, spread from part to part, and what a damaged one does. SPICE's emitter junction has no breakdown either, so past the emitter-base rating the model is too good."]);
+			lines.push(["Not modeled: breakdown (past its ratings the tool shows it damaged instead), flicker noise, spread from part to part, and what a damaged one does. SPICE's emitter junction has no breakdown either, so past the emitter-base rating the model is too good."]);
 			lines.push(["Its parameters hold at SPICE's nominal temperature, ", { value: Physics.spice_temperature, unit: "kelvin" }, ", as its maker names none. At another, its currents scale through EG ", { value: entry.model.eg, unit: "none" }, " eV and XTI ", { value: entry.model.xti, unit: "none" }, ", and its gain through XTB ", { value: entry.model.xtb, unit: "none" }, '.']);
 		}
+		if (entry.thermal) lines.push(...this.#heat_lines(entry));
 		lines.push(this.#datasheet_line(range));
 		if (range.note) lines.push([range.note]);
 		return lines;
+	}
+
+	/*
+		What a card's thermal says, as model_lines: how far and how fast its own power warms the chip up, and what is left out. The two times are read off its curves (Heat.takes); before the first time of the first one, the chip's own, no curve shows it.
+	*/
+	static #heat_lines(card) {
+		const { paths } = card.thermal;
+		const stages = Models.stages(card);
+		const guesses = [];
+		let resistance = 0;
+		for (const path of paths) {
+			const { estimate } = Models.heating[path.body];
+			resistance += path.resistance;
+			if (estimate) guesses.push(guesses.length ? ", and " : " How fast is an estimate, as no curve of its package was found: ", estimate);
+		}
+		if (guesses.length) guesses.push('.');
+		const within = (share) => ({ value: Number(Heat.takes(stages, share).toPrecision(2)), unit: "second" });
+		const { seconds } = Models.heating[paths[0].body];
+		return [
+			["With Heat on in the simulation's settings its own power warms its chip up, and its model goes along: in the end by ", { value: resistance, unit: "none" }, " °C for each watt, half of that within ", within(0.5), " and nine tenths within ", within(0.9), '.'].concat(guesses),
+			["Not modeled of its heat: a heat sink or a board that takes it away, and the parts beside it, which warm it up too." + (seconds ? " Its curve begins at " : '')].concat(seconds ? [{ value: seconds[0], unit: "second" }, ": before that a real chip is warmer than this."] : [])
+		];
+	}
+
+	// Where a card's thermal comes from (Library.details): its resistance, and each curve that it warms up by.
+	static heat_source({ thermal }) {
+		const texts = [thermal.source];
+		for (const { body } of thermal.paths) {
+			const { name, source, off } = Models.heating[body];
+			texts.push("How fast, " + name + ": " + source + (off ? ", within " + Units.format(100 * off, "percent", 2) : ''));
+		}
+		return texts.join(". ");
 	}
 
 	/*
@@ -3180,7 +3289,7 @@ class Parts {
 			box: [0, -2, 2.6, 2],
 			caption: [4.2, 0.6],
 			quick: [],
-			values: Parts.#temperature_fields(),
+			values: Parts.#temperature_fields(model),
 			live_rows: () => Parts.#mosfet_rows(),
 			readings: "D to S: the drain's voltage minus the source's. G to S: the gate's minus the source's. Into D, G and S: the current into each; they add up to zero. Into G flows only while its gate charges or discharges. Power: absorbed. Nets: of its gate, drain and source. A P-channel's voltages and currents are the other way round: negative while it conducts.",
 			about: null,
@@ -3233,13 +3342,21 @@ class Parts {
 		];
 	}
 
-	// A vendor's subcircuit (roadmap steps 4.1 and 4.2) with its pins on nodes, in the order of the card's pins, every transistor and diode in it at the part's own temperature while it has one.
+	// A vendor's subcircuit (roadmap steps 4.1 and 4.2) with its pins on nodes, in the order of the card's pins, everything in it that follows the temperature at the part's own while it has one.
 	static #vendor_subcircuit(part, nodes) {
 		const elements = Spice.part(Models.card(this.types[part.type].model), part.id, nodes).elements;
 		const own = this.#own_temperature(part);
 		for (const element of elements)
-			if (element.kind === "bjt" || element.kind === "mosfet" || element.kind === "diode") Object.assign(element, own);
+			if (this.#follows_temperature(element)) Object.assign(element, own);
 		return elements;
+	}
+
+	// Whether the temperature changes an element of a chip's circuit: a transistor, a diode, a resistor with a temperature coefficient, and a source whose expression reads it (Expression.js, temper).
+	static #follows_temperature({ kind, tc1, tc2, program }) {
+		if (kind === "resistor") return Boolean(tc1 || tc2);
+		for (const { temperature } of program ? program.inputs : [])
+			if (temperature) return true;
+		return kind === "bjt" || kind === "mosfet" || kind === "diode";
 	}
 
 	// A transistor's symbol: a circle, the base's bar, and the emitter's arrow, out of an NPN and into a PNP (IEEE 315, 8.6).
@@ -3332,7 +3449,7 @@ class Parts {
 		this.#past(issues, "Collector-emitter voltage", vce, ratings.collector_emitter_voltage, "volt");
 		this.#past(issues, "Collector-base voltage", vce - vbe, ratings.collector_base_voltage, "volt");
 		this.#past(issues, "Emitter-base voltage", -vbe, ratings.emitter_base_voltage, "volt");
-		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
+		this.#heat_checks(issues, part, reading, "Dissipation,", ratings.power);
 		return issues;
 	}
 
@@ -3346,7 +3463,8 @@ class Parts {
 			{ what: "collector-base voltage", unit: "volt", read: { volts: [[1, 1], [0, -1]] }, way: way, max: ratings.collector_base_voltage, window: 0 },
 			{ what: "emitter-base voltage", unit: "volt", read: { volts: [[2, 1], [0, -1]] }, way: way, max: ratings.emitter_base_voltage, window: 0 },
 			{ what: "collector current", unit: "ampere", read: { current: 1 }, way: 0, max: ratings.collector_current, window: this.averaging, note: "continuous" },
-			{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging }
+			{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging, heat: true },
+			this.#chip_limit(part)
 		];
 	}
 
@@ -3359,7 +3477,8 @@ class Parts {
 			{ what: "gate-source voltage", unit: "volt", read: { volts: [[0, 1], [2, -1]] }, way: 0, max: ratings.gate_source_voltage, window: 0 },
 			{ what: "drain current", unit: "ampere", read: { current: 1 }, way: 0, max: ratings.pulsed_drain_current, window: 0, note: "pulsed" },
 			{ what: "drain current", unit: "ampere", read: { current: 1 }, way: 0, max: ratings.drain_current, window: this.averaging, note: "continuous" },
-			{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging }
+			{ what: "dissipation", unit: "watt", read: { power: true }, way: 1, max: ratings.power, window: this.averaging, heat: true },
+			this.#chip_limit(part)
 		];
 	}
 
@@ -3373,7 +3492,7 @@ class Parts {
 		else if (current > ratings.drain_current) issues.push({ level: "maximum", message: "Drain current " + Units.format(current, "ampere", 3) + " exceeds the absolute maximum continuous " + Units.format(ratings.drain_current, "ampere", 3) + ". Only short pulses up to " + Units.format(ratings.pulsed_drain_current, "ampere", 3) + " are allowed." });
 		this.#past(issues, "Drain-source voltage", (card.channel === "PMOS" ? -1 : 1) * reading.voltage, ratings.drain_source_voltage, "volt");
 		this.#past(issues, "Gate-source voltage", Math.abs(reading.vgs), ratings.gate_source_voltage, "volt");
-		this.#past(issues, "Dissipation,", reading.power, ratings.power, "watt");
+		this.#heat_checks(issues, part, reading, "Dissipation,", ratings.power);
 		return issues;
 	}
 
@@ -3399,11 +3518,12 @@ class Parts {
 
 	/*
 		The temperature fields of a part whose model follows temperature (roadmap step 3.4; see the header): whether it is
-		at the circuit's temperature or its own, and its own, in °C, while it is.
+		at the circuit's temperature or its own, and its own, in °C, while it is. model: its card's, for a part that has one, which says whether its own power warms it up (heated).
 	*/
-	static #temperature_fields() {
+	static #temperature_fields(model = null) {
+		const warms = Boolean(model && Models.card(model).thermal);
 		return [
-			{ key: "temperature", label: "Temperature", unit: "none", initial: "circuit", choices: [{ value: "circuit", label: "The circuit's", aliases: "circuit ambient" }, { value: "own", label: "Its own", aliases: "own part" }], number: "own_temperature", hint: "The circuit's: the temperature in the simulation's settings, which a sweep can step. Its own: held at a temperature of its own whatever the circuit's, as a part on a heat sink or in an oven." },
+			{ key: "temperature", label: "Temperature", unit: "none", initial: "circuit", choices: [{ value: "circuit", label: "The circuit's", aliases: "circuit ambient" }, { value: "own", label: "Its own", aliases: "own part" }], number: "own_temperature", hint: "The circuit's: the temperature in the simulation's settings, which a sweep can step" + (warms ? "; with Heat on there, its own power warms it up from that" : '') + ". Its own: held at a temperature of its own whatever the circuit's" + (warms ? " and its power" : '') + ", as a part on a heat sink or in an oven." },
 			{ key: "own_temperature", label: "Its temperature", unit: "celsius", initial: Physics.spice_celsius, min: Parts.temperatures.min, max: Parts.temperatures.max, when: (values) => values.temperature === "own", hint: "Only while its temperature is its own: the temperature it is held at, in °C." }
 		];
 	}

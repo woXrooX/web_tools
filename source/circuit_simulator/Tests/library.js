@@ -427,7 +427,7 @@ function tests(lookup) {
 			id: "library_details",
 			group: "Library",
 			title: "A part's details come from its definition",
-			about: "Every number in a part's details (Library.details, roadmap step 2.8) is one of its definition's: Parts.js, its model card in Models.js with the SPICE defaults it leaves to them (roadmap step 3.4: EG, XTI and TCV), the levels, or SPICE's nominal temperature in Physics.js. Every text with a digit in it is one of the definition's texts. And with every number of those changed, the details show the changed numbers and none of the old: so no number is typed a second time, not even one equal to the definition's. Values a search sets come through as they are, and every category with parts has an icon from its own parts.",
+			about: "Every number in a part's details (Library.details, roadmap step 2.8) is one of its definition's: Parts.js, its model card in Models.js with the SPICE defaults it leaves to them (roadmap step 3.4: EG, XTI and TCV), the levels, or SPICE's nominal temperature in Physics.js. Every text with a digit in it is one of the definition's texts. And with every number of those changed, the details show the changed numbers and none of the old: so no number is typed a second time, not even one equal to the definition's. What a part's heat is told by, how far a watt warms its chip and how fast, is worked out here once more from its card and the curve of its package. Values a search sets come through as they are, and every category with parts has an icon from its own parts.",
 			run: () => {
 				const checks = [];
 				// Every number and every text in a value, depth first, functions left out.
@@ -451,6 +451,37 @@ function tests(lookup) {
 					collect(Object.assign({}, details, { name: null }), numbers, texts);
 					return { numbers: numbers, texts: texts };
 				};
+				// What a card's thermal has the details work out: how many kelvins a watt warms the chip by in the end, after how long it is half of that and nine tenths, to two digits, when its first curve begins, the words that name where all of it is from, and what is an estimate.
+				const heat = ({ thermal }) => {
+					const stages = [];
+					const estimates = [];
+					let words = thermal.source;
+					let whole = 0;
+					for (const { resistance, body } of thermal.paths) {
+						const { name, source, off, stages: curve, estimate } = models.heating[body];
+						if (estimate) estimates.push(estimate);
+						for (const [share, time] of curve) stages.push([resistance * share, time]);
+						words += ". How fast, " + name + ": " + source + (off ? ", within " + units.format(100 * off, "percent", 2) : '');
+						whole += resistance;
+					}
+					// The time at which a power that began at once has warmed the chip that much, on a logarithmic scale.
+					const reached = (share) => {
+						let [early, late] = [-30, 30];
+						for (let round = 0; round < 60; round++) {
+							const middle = (early + late) / 2;
+							let [risen, all] = [0, 0];
+							for (const [resistance, time] of stages) {
+								risen += resistance * (1 - Math.exp(-Math.exp(middle) / time));
+								all += resistance;
+							}
+							if (risen < share * all) early = middle;
+							else late = middle;
+						}
+						return Number(Math.exp(late).toPrecision(2));
+					};
+					const { seconds } = models.heating[thermal.paths[0].body];
+					return { numbers: [whole, reached(0.5), reached(0.9)].concat(seconds ? [seconds[0]] : []), texts: [words].concat(estimates) };
+				};
 				for (const type of parts.order) {
 					const definition = parts.types[type];
 					const numbers = new Set([physics.spice_temperature]);
@@ -466,24 +497,35 @@ function tests(lookup) {
 					collect(parts.levels, numbers, texts);
 					collect(parts.ratings, numbers, texts);
 					collect(parts.categories, numbers, texts);
+					const warm = Boolean(definition.model && models.card(definition.model).thermal);
+					const own = new Set(numbers);
+					if (warm) {
+						const worked_out = heat(models.card(definition.model));
+						for (const number of worked_out.numbers) own.add(number);
+						for (const text of worked_out.texts) texts.add(text);
+					}
 					const now = shown(library.details(type));
-					const typed = Array.from(now.numbers).filter((number) => !numbers.has(number)).map(String).concat(Array.from(now.texts).filter((text) => /\d/.test(text) && !texts.has(text)));
+					const typed = Array.from(now.numbers).filter((number) => !own.has(number)).map(String).concat(Array.from(now.texts).filter((text) => /\d/.test(text) && !texts.has(text)));
 					// The same with every number of the definition, its model card, the levels and the temperature changed.
-					const kept = { definition: definition, cards: definition.model ? models.groups().find((cards) => Object.hasOwn(cards, definition.model)) : null, entry: definition.model ? models.card(definition.model) : null, defaults: models.diode_defaults, levels: parts.levels, temperature: physics.spice_temperature };
+					const kept = { definition: definition, cards: definition.model ? models.groups().find((cards) => Object.hasOwn(cards, definition.model)) : null, entry: definition.model ? models.card(definition.model) : null, defaults: models.diode_defaults, heating: models.heating, levels: parts.levels, temperature: physics.spice_temperature };
 					let stayed = [];
 					try {
 						parts.types[type] = changed(definition);
 						if (kept.entry) kept.cards[definition.model] = changed(kept.entry);
 						models.diode_defaults = changed(kept.defaults);
+						models.heating = changed(kept.heating);
 						parts.levels = changed(kept.levels);
 						physics.spice_temperature = changed(kept.temperature);
 						const moved = new Set(Array.from(numbers, changed));
+						if (warm)
+							for (const number of heat(models.card(definition.model)).numbers) moved.add(number);
 						stayed = Array.from(shown(library.details(type)).numbers).filter((number) => !moved.has(number));
 					}
 					finally {
 						parts.types[type] = kept.definition;
 						if (kept.entry) kept.cards[definition.model] = kept.entry;
 						models.diode_defaults = kept.defaults;
+						models.heating = kept.heating;
 						parts.levels = kept.levels;
 						physics.spice_temperature = kept.temperature;
 					}

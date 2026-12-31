@@ -98,8 +98,8 @@
 	wires: a list of { id, points }. id: text, unique; default W and the next free number. points: two or more [x, y] integers, joined by straight segments. Repeated points, and points in the middle of a straight run, are dropped.
 	probes: a list of probes, each a quantity the scope draws (roadmap step 3.1). id: text, unique; default P and the
 	next free number. kind: "voltage" (the default; Save leaves it out), "current" or "power", or for a motor "speed", "torque" or
-	"angle", and for a stepper motor "asked_angle" too. Since version 4: before it, every probe was a voltage probe. A motor's (roadmap steps
-	4.9 and 4.11) need no new version, as a new type does not: a reader that does not know them leaves them out, with a note.
+	"angle", and for a stepper motor "asked_angle" too, or for a part that warms up "temperature". Since version 4: before it, every probe was a voltage probe. A motor's (roadmap steps
+	4.9 and 4.11) and a temperature need no new version, as a new type does not: a reader that does not know them leaves them out, with a note.
 	A voltage probe has x and y, integers: a grid point, whose net's voltage it reads, from ground. A point on a wire
 	reads that wire's net, at its ends, its corners or anywhere along a segment (probe_key). With reference, an [x, y]
 	of integers, it reads the voltage from the net at reference to its own instead, V(x, y) - V(reference), as a
@@ -111,7 +111,8 @@
 	before friction and load, or its angle in degrees from the start of the run. An asked_angle probe has part, a stepper motor (step 4.11): the
 	angle at which its currents alone would hold it, counted from there too. All are positive forwards, the way a current into a motor's + turns
 	it, and one that moves from winding A to B a stepper.
-	A probe of any kind but voltage goes with its part: one whose part is not in the circuit, or has no shaft for it to read, is left out, with a note.
+	A temperature probe has part, one that its own power warms up (Parts.heated): its chip's temperature in °C. It reads nothing while the setting heat is off, or the part is at a temperature of its own.
+	A probe of any kind but voltage goes with its part: one whose part is not in the circuit, or has nothing of what it reads, is left out, with a note.
 	A probe inside an instance of a block (roadmap step 6.1) has path, the instance's id, or for one inside another their
 	ids joined by dots, "X1.X2": its x and y are then on that block's sheet, and its part is there. read also takes the
 	path before the part's id, "part": "X1.R2". A probe whose path names no instance is left out, with a note. Left out
@@ -126,13 +127,14 @@
 	jumpers: the jumper wires, a list of { id, from, to, color } (roadmap step 5.1). from and to: the holes of its two ends,
 	[x, y] or a hole's name as above. color: its insulation's, one of Breadboard.jumper_colors, default the first; it
 	changes nothing in the circuit. id: text, unique; default J and the next free number. Default []. Since version 6.
-	settings: { rate, dots, voltages, current_scale, temperature, corner, shown, parasitics, clock, options }.
+	settings: { rate, dots, voltages, current_scale, temperature, heat, corner, shown, parasitics, clock, options }.
 	settings rate: circuit seconds per wall-clock second, above 0. Default 1e-3.
 	settings dots: current dots on the wires, true or false. Default true.
 	settings voltages: every node's voltage on the board, true or false. Default false.
 	settings current_scale: amperes, above 0. Dots move |I| / current_scale grid squares per wall-clock second. Default 5e-3.
 	settings temperature: the circuit's temperature in °C (roadmap step 3.4), from Parts.temperatures.min to max (-200
 	to 400), as SPICE's TEMP: every part is simulated at it but one at its own. Default 27, SPICE's. Since version 5.
+	settings heat: whether transistors, rectifiers, regulators and motor drivers warm up from their own power (Heat.js; Parts.heated): "warm", and a run starts with them as warm as they get at its operating point, or "cold", and it starts with them at the circuit's temperature. Left out where they do not, the default. An addition of version 8 that an older reader leaves out.
 	settings corner: how the chip came out that the circuit's chip transistors are on (roadmap step 9.9; Sky130.corners): "ff", "ss", "sf" or "fs". Left out for "tt", typical. An addition of version 8 that an older reader leaves out, as it does those transistors.
 	settings shown: which view is on the screen (roadmap step 5.1), "schematic" (the default), "breadboard" or "both", side by side where the screen is wide enough. Since version 6.
 	settings parasitics: true to simulate the breadboard's contact resistance and the capacitance between its strips (roadmap step 5.4; Breadboard.parasitics), false (the default) for ideal strips. It changes nothing for what is not on a breadboard. Since version 6.
@@ -284,11 +286,11 @@ class Circuit {
 	static version = 8;
 
 	// What a probe can read (roadmap step 3.1; see the format above), and the unit of each.
-	static probe_kinds = ["voltage", "current", "power", "speed", "torque", "angle", "asked_angle"];
-	static probe_units = { voltage: "volt", current: "ampere", power: "watt", speed: "rpm", torque: "newton_meter", angle: "degree", asked_angle: "degree" };
+	static probe_kinds = ["voltage", "current", "power", "speed", "torque", "angle", "asked_angle", "temperature"];
+	static probe_units = { voltage: "volt", current: "ampere", power: "watt", speed: "rpm", torque: "newton_meter", angle: "degree", asked_angle: "degree", temperature: "celsius" };
 
-	// Where the marks of a motor's probes are (roadmap step 4.9), from its middle, where its power's is, while it is not turned: apart, so that all four can be told and tapped, and on the side away from its caption. In grid squares.
-	static #shaft_places = { speed: [0.64, 0.64], torque: [0, 0.9], angle: [-0.64, 0.64] };
+	// Where the marks of a motor's probes are (roadmap step 4.9), and that of a chip's temperature, from the part's middle, where its power's is, while it is not turned: apart, so that all can be told and tapped, and on the side away from its caption. In grid squares.
+	static #inner_places = { speed: [0.64, 0.64], torque: [0, 0.9], angle: [-0.64, 0.64], temperature: [-0.64, 0.64] };
 	// A stepper's (roadmap step 4.11), whose winding A is at its left.
 	static #stepper_places = { angle: [0.45, -0.78], asked_angle: [0.45, 0.78], speed: [0.9, 0], torque: [-0.45, 0.78] };
 
@@ -362,6 +364,7 @@ class Circuit {
 		{ id: "counter", name: "Four-bit counter", about: "Four JK flip-flops with J and K at 1, so that each toggles when the one before it falls: a clock of 2 Hz makes Q0 change at 1 Hz, Q1 at 0.5 Hz and so on. Their outputs are the bus Q[3..0], on a hexadecimal and a binary display. The change ripples from one to the next, so between 7 and 8 the bus is 6, 4 and 0, each for 18.4 ns, the delay of one 74HC flip-flop at 5 V: a circuit that reads it then reads a wrong number. Hold IN1 to clear it.", build: () => Circuit.#counter_example() },
 		{ id: "glitches", name: "Logic analyzer: glitches", about: "A ripple counter at 1 MHz. Its probes are all on logic, so the scope's place shows them as a timing diagram. U5 is high while all four bits are 0. A change ripples through the counter at 18.4 ns a bit, so on its way from 1 to 2, from 3 to 4 and from 7 to 8 the counter is at 0 for 18.4 ns, and U5 gives a pulse as long: a glitch, marked over its row. U6 takes U5's output when the clock rises, half a period after the counter's step, and has none. Tap P3's row, then Next glitch, to see one near; ‹ and › go from change to change.", build: () => Circuit.#glitches_example() },
 		{ id: "contention", name: "Two outputs on one wire", about: "U1 and U2, two tri-state buffers, drive BUS, each while its enable is 1. Tap IN4: now both do, U1 to 1 and U2 to 0, so BUS is X, and the tool says which two they are and that up to 66 mA flows from the one into the other, where a 74HC output may have 25 mA at the most. Tap IN2: now U2 is alone, and BUS is 0. Tap IN4 again: nobody drives it, and BUS is Z. On the right a clock lets U3 drive SHARED and, through the inverter U5, U4, so they take turns. But U5 takes 8.2 ns, and as long as that both drive whenever the clock rises: Statistics, under the time at the top, counts it.", build: () => Circuit.#contention_example() },
+		{ id: "going_back", name: "Going back in time: a wrong count", about: "COUNT goes round from 0 to 7, and LAPS is to count how often it is at 6: once in a round, as U3 is 1 while it is. But after one round LAPS is at 2. Let it run for some seconds, press G and drag the slider at the top back: at clock 7 LAPS is still at 1. As clock 8 comes, COUNT goes from 7 to 0, one bit after another, and so is at 6 and at 4 for 18.4 ns each: U3 gives a second pulse, a glitch, marked over its row in the timing diagram. Tap P3's row, then Next glitch, to see it near; a press on the times below it brings the whole circuit to that moment. Back at clock 7, tap IN1 and run on: from there U3 looks only while the clock is 0, when COUNT is at rest, and LAPS counts right.", build: () => Circuit.#going_back_example() },
 		{ id: "adders", name: "Two adders race", about: "Two adders of 16 bits, each made of four blocks of four, add FFFF, 0 and a carry that comes and goes. On the left the carry ripples through every full adder, 16.4 ns a bit, so its carry out follows 262.4 ns after the carry in. On the right each block looks its carry ahead, and only passes it on: 65.6 ns. The timing diagram shows both sums on their way: the left one goes through FFFE, FFFC, FFF8 and so on, a wrong number for each bit. Zoom in on a block, or double-tap it, to see what it is made of, down to the transistors of its gates.", build: () => Circuit.#adders_example() },
 		{ id: "clock", name: "Clock module and an adding machine", about: "The clock module X1 drives an accumulator: at each clock the register X3 takes the sum that the adder X2 makes of what it holds and 3. IN2 is 1 at first, which clears it: tap IN2, and it counts 3, 6, 9, C, F, 2 and on. RV1 sets the speed, 2 Hz here and from 0.7 to 480 Hz. Close S2, and the oscillator stops: then each press of S1 gives one clock, however its contact bounces. One clock, at the top, runs to the next clock and pauses after it (N); a tap on the time beside it says how fast the clock is, and runs any number of them.", build: () => Circuit.#clock_example() },
 		{ id: "chips", name: "74-series chips on a breadboard", about: "A TLC555 clocks a 74LS161A counter twice a second, and a 74LS245 bus driver lights the LEDs of its bits, the lowest on the right. The counter starts unknown, X, as a real one does: press S1 to clear it, and it counts. The chips run from their datasheets' function tables, times and currents, the timer from its circuit.", build: () => Circuit.#chips_example() },
@@ -375,7 +378,8 @@ class Circuit {
 		{ id: "flipflop", name: "Flip-flop of MOSFETs as switches", about: "A D flip-flop of four transmission gates and six inverters: 28 MOSFETs, which run as switches, each on with a resistance of its own, or off. Hold S1 to make D a 1: when the clock (P2) next rises, twice a second, Q (P3) takes it, 71 ns after the edge, and lights the LED with 9.4 mA. Let go, and at the next rise Q falls, after 52 ns. As transistors it takes 72 ns and 53 ns: Runs as, in X1's panel, switches between the two. Until the clock's first rise nothing says what Q is, so it is X. Double-tap X1 and then an inverter in it: a transistor's panel says whether its channel is on.", build: () => Circuit.#flipflop_example() },
 		{ id: "mixed_signal", name: "Where analog meets digital", about: "Hold S1: U1 reads 0 V as a 0, and its output goes to 4.65 V and sends 8.5 mA through D1, by the 74HC datasheet's output voltage under load. Below, U2 charges C1 through R3 at 1 MHz (P2), and U3 reads the voltage: a 0 up to 1.5 V, a 1 from 3.5 V, the 74HC family's thresholds at 5 V, and unknown, X, between them, for about 83 ns each way (P3). A small diamond marks each pin where a voltage meets a logic value.", build: () => Circuit.#mixed_signal_example() },
 		{ id: "mistakes", name: "Mistakes on a breadboard", about: "Five mistakes, each doing what it really would; Problems, at the bottom, names them. D1 is an LED with no resistor: only PS1's current limit stops it, at 100 mA, past its 30 mA, so it is damaged. C1 is the wrong way round, with 5 V where it stands 1.5 V. J5 shorts the 9 V battery, whose own resistance limits it to 5.3 A, more than the contacts' 2 A. R1's lead misses the rail's holes, so D2 stays dark, and D2 shares a hole with J3. Select D1 or C1 to read why it is damaged and to put in a new one.", build: () => Circuit.#mistakes_example() },
-		{ id: "parasitics", name: "Capacitance between a breadboard's strips", about: "A 5 V edge of 10 ns drives 1 kΩ in one strip (P1), and the strips beside it pick it up through the 2.5 pF between neighbours: P2, which 10 kΩ holds at ground, jumps 3.42 V, and P3, which 100 Ω holds, only 125 mV. This circuit has the setting Breadboard, under the time at the top, on resistance and capacitance: values measured on real boards. Set it to Ideal, and the edge reaches neither.", build: () => Circuit.#parasitics_example() }
+		{ id: "parasitics", name: "Capacitance between a breadboard's strips", about: "A 5 V edge of 10 ns drives 1 kΩ in one strip (P1), and the strips beside it pick it up through the 2.5 pF between neighbours: P2, which 10 kΩ holds at ground, jumps 3.42 V, and P3, which 100 Ω holds, only 125 mV. This circuit has the setting Breadboard, under the time at the top, on resistance and capacitance: values measured on real boards. Set it to Ideal, and the edge reaches neither.", build: () => Circuit.#parasitics_example() },
+		{ id: "heat", name: "Parts that heat up", about: "U1, a 7805 with no heat sink, has to drop 10 V at half an ampere: 5 W, more than it can get rid of. Its chip (P2) is at 100 °C after 2 s and at 150 °C after 7.6 s, and there U1 shuts itself down as far as it must: OUT (P1) falls to 1.9 V within 20 s. Q2 is to carry what Q1 carries, 9.4 mA. But its own power warms it (P4), and at the same voltage at its base a warmer transistor carries more: 49 mA (P3) in the end, at 68 °C. This circuit has the setting Heat, under the time at the top, on, from cold parts. Set it to Off, and all stay at 27 °C: U1 holds 4.99 V, and Q2 carries 11 mA.", build: () => Circuit.#heat_example() }
 	];
 
 	// #migrations[n] turns a document of version n into version n + 1 (see "Versions").
@@ -1060,7 +1064,7 @@ show(lab);
 		// Probes (roadmap step 3.1): a voltage at a point, from ground or from a reference; a current into a part at one of its terminals; a part's power.
 		const unknown_probes = [];
 		const orphan_probes = [];
-		const shaftless_probes = [];
+		const lacking_probes = [];
 		const unreferenced = [];
 		const terminal_probes = [];
 		// Inside an instance that is not there (roadmap step 6.1).
@@ -1086,11 +1090,11 @@ show(lab);
 				document.probes.push(probe);
 				continue;
 			}
-			// Any other probe goes with its part, which a file lists before it; a marker carries no current, and only a motor has a shaft.
+			// Any other probe goes with its part, which a file lists before it; a marker carries no current, only a motor has a shaft, and only some parts warm up.
 			const place = Blocks.locate(document, item.part, path);
-			const shaft = Object.hasOwn(Parts.shaft, kind);
+			const inner = Object.hasOwn(Parts.inner_probes, kind);
 			if (!place || Parts.types[place.part.type].marker || !Parts.has_probed(place.part.type, kind)) {
-				(shaft ? shaftless_probes : orphan_probes).push(label + (item.part === undefined ? '' : " (" + (path ? path + '.' : '') + String(item.part) + ')'));
+				(inner ? lacking_probes : orphan_probes).push(label + (item.part === undefined ? '' : " (" + (path ? path + '.' : '') + String(item.part) + ')'));
 				continue;
 			}
 			const { part } = place;
@@ -1119,6 +1123,13 @@ show(lab);
 		setting("voltages", (value) => typeof value === "boolean");
 		setting("current_scale", (value) => Number.isFinite(value) && value > 0);
 		setting("temperature", (value) => Number.isFinite(value) && value >= Parts.temperatures.min && value <= Parts.temperatures.max);
+		// Off is no setting at all, and true the first way of being on.
+		if (settings.heat && settings.heat !== "off") {
+			const heat = settings.heat === true ? Heat.starts[0].value : settings.heat;
+			for (const { value } of Heat.starts)
+				if (value === heat) document.settings.heat = value;
+			if (!document.settings.heat) ignored.push("heat");
+		}
 		if (settings.corner !== undefined && settings.corner !== null) {
 			const corner = ChipParts.corner_named(settings.corner);
 			if (corner === null) ignored.push("corner");
@@ -1204,7 +1215,7 @@ show(lab);
 		if (name_keys.length) notes.push("These net names were under another key and were read as name: " + name_keys.join(", ") + '.');
 		if (unknown_probes.length) notes.push("Probes of kinds this version does not know were left out: " + unknown_probes.join(", ") + '.');
 		if (orphan_probes.length) notes.push("These current and power probes name no part of the circuit that carries current, so they were left out: " + orphan_probes.join(", ") + '.');
-		if (shaftless_probes.length) notes.push("These probes of a motor's shaft name no motor of the circuit that has what they read, so they were left out: " + shaftless_probes.join(", ") + '.');
+		if (lacking_probes.length) notes.push("These probes of a motor's shaft or of a chip's temperature name no part of the circuit that has what they read, so they were left out: " + lacking_probes.join(", ") + '.');
 		if (lost_probes.length) notes.push("These probes are inside a block that is not in the circuit, so they were left out: " + lost_probes.join(", ") + '.');
 		if (unreferenced.length) notes.push("These probes' reference points were unreadable, so they read their voltage from ground: " + unreferenced.join(", ") + '.');
 		if (terminal_probes.length) notes.push("These current probes named a terminal their part has not got, so they clip on its terminal 1: " + terminal_probes.join(", ") + '.');
@@ -2116,8 +2127,8 @@ show(lab);
 		quantity, sign } (an element's "voltage", "current", "second" or "power", element its index in the netlist), added in order. terms is
 		empty when the probe reads nothing: a point on no node, or a part left out of the netlist. A voltage probe: its
 		node, minus its reference's. A current probe: the current into its part at its terminal, as the part's reading
-		gives it (Parts.reading_signs). A power probe: the part's power, the same way. A speed, torque or angle probe: what its motor's
-		rotor measures, in the probe's unit (Parts.shaft; sign is then the unit's factor). A probe inside an instance of a block
+		gives it (Parts.reading_signs). A power probe: the part's power, the same way. A speed, torque, angle or temperature probe: what its motor's
+		rotor or its part's heat measures, in the probe's unit (Parts.inner_probes; sign is then the unit's factor). A probe inside an instance of a block
 		(roadmap step 6.1) reads that sheet, whichever is open; on an instance, a pin's current is what its inner parts
 		take from the net there, and reads nothing where that is not determined. What reads 0 has a term of ground, as a circuit of
 		logic alone has no element. The gate level has no currents, so a
@@ -2140,8 +2151,8 @@ show(lab);
 			if (node >= 0 && reference >= 0) result.terms = probe.reference ? [{ node: node, sign: 1 }, { node: reference, sign: -1 }] : [{ node: node, sign: 1 }];
 			return result;
 		}
-		if (Object.hasOwn(Parts.shaft, kind)) {
-			const { kind: wanted, quantity, factor } = Parts.shaft[kind];
+		if (Object.hasOwn(Parts.inner_probes, kind)) {
+			const { kind: wanted, quantity, factor } = Parts.inner_probes[kind];
 			for (const element of view.part_elements.get(probe.part) || [])
 				if (element.kind === wanted) result.terms.push({ element: compiled.netlist.elements.indexOf(element), quantity: quantity, sign: factor });
 			return result;
@@ -2247,7 +2258,7 @@ show(lab);
 		current, as the net has neither (roadmap step 7.4). compiled: compile's or at's, or null before one.
 	*/
 	static live_rows(compiled, part) {
-		const rows = Parts.live_rows(part, compiled ? this.switched(compiled, part.id) : false);
+		const rows = Parts.live_rows(part, compiled ? this.switched(compiled, part.id) : false, Boolean(compiled && Parts.heat_of(compiled.part_elements.get(part.id))));
 		if (!compiled || !compiled.instances.has(part.id)) return rows;
 		const terminals = Parts.terminals(part);
 		const list = [];
@@ -2472,7 +2483,7 @@ show(lab);
 	*/
 	static limits(compiled, document) {
 		const options = Object.assign({}, Engine.defaults, document.settings.options);
-		const floors = { volt: options.vntol, ampere: options.abstol, watt: 0, volt_second: 0, second: 0 };
+		const floors = { volt: options.vntol, ampere: options.abstol, watt: 0, volt_second: 0, second: 0, celsius: 0 };
 		const place = new Map();
 		for (let index = 0; index < compiled.netlist.elements.length; index++) place.set(compiled.netlist.elements[index], index);
 		const watched = [];
@@ -2483,7 +2494,8 @@ show(lab);
 			const nodes = whole.part_nodes.get(part.id);
 			const limits = Parts.limits(part);
 			for (let index = 0; index < limits.length; index++) {
-				const { read, unit, max, way, window, margin } = limits[index];
+				const { read, unit, max, way, window, margin, heat } = limits[index];
+				if (heat && Parts.heat_of(elements)) continue;
 				const factor = read.factor || 1;
 				const terms = [];
 				if (read.supply) {
@@ -2510,8 +2522,8 @@ show(lab);
 
 	/*
 		Whether a probe reads what fields describe (a probe without its id), at the same place (roadmap step 3.1): a
-		voltage at the same point, from the same reference or from ground; a part's current at the same lead; its power, or what its
-		shaft has. Both on one sheet.
+		voltage at the same point, from the same reference or from ground; a part's current at the same lead; its power, or what is
+		inside it (Parts.inner_probes). Both on one sheet.
 	*/
 	static same_probe(probe, fields) {
 		const kind = probe.kind || "voltage";
@@ -2575,9 +2587,9 @@ show(lab);
 	/*
 		Where a probe is on the board, in grid units (roadmap step 3.1): { point, reference, toward }. point is a voltage
 		probe's grid point, a current probe's clip on its lead (Parts.lead_clip), a power probe's place in the middle
-		of its part or that of one of its shaft (shaft_place); reference, a voltage probe's reference point, or null; toward, for a current probe, the direction of
-		the current it reads, into the part, and under, whether its label goes below a level lead, as the part shows a display above it (roadmap step 4.9), and before, whether it goes left of one that stands, as the part's name is on its right (roadmap step 9.9); aside, for one of a
-		shaft only, how far it is from the motor's middle. null for a probe whose part is gone. document: the sheet it is on.
+		of its part or that of what is inside it (inner_place); reference, a voltage probe's reference point, or null; toward, for a current probe, the direction of
+		the current it reads, into the part, and under, whether its label goes below a level lead, as the part shows a display above it (roadmap step 4.9), and before, whether it goes left of one that stands, as the part's name is on its right (roadmap step 9.9); aside, for one of
+		those only, how far it is from the part's middle. null for a probe whose part is gone. document: the sheet it is on.
 	*/
 	static probe_place(document, probe) {
 		const kind = probe.kind || "voltage";
@@ -2586,7 +2598,7 @@ show(lab);
 		if (!part) return null;
 		if (kind !== "current") {
 			const [x, y] = Parts.middle(part);
-			const place = this.shaft_place(part, kind);
+			const place = this.inner_place(part, kind);
 			if (!place) return { point: [x, y], reference: null, toward: null };
 			// As the part is turned, but not mirrored as it is flipped, so its label and they never meet.
 			const turns = ((part.rotation % 4) + 4) % 4;
@@ -2599,9 +2611,9 @@ show(lab);
 		return { point: clip.point, reference: null, toward: clip.toward, under: Boolean(display), before: Boolean(named_beside) && named_beside(part, probe.terminal - 1) };
 	}
 
-	// Where the mark of a motor's probe is, from its middle while it is not turned; null for a kind that reads no shaft.
-	static shaft_place(part, kind) {
-		return (Parts.types[part.type].motor && Parts.types[part.type].motor.includes("asked_angle") ? this.#stepper_places : this.#shaft_places)[kind] || null;
+	// Where the mark of a probe of what is inside a part is (Parts.inner_probes), from its middle while it is not turned; null for another kind.
+	static inner_place(part, kind) {
+		return (Parts.types[part.type].motor && Parts.types[part.type].motor.includes("asked_angle") ? this.#stepper_places : this.#inner_places)[kind] || null;
 	}
 
 	/*
@@ -3570,6 +3582,38 @@ show(lab);
 	}
 
 	/*
+		Going back in time (roadmap step 7.7): two ripple counters. A gate is 1 while the first is at 6, and the second counts how often: that should be once in a round. But on its way from 7 to 0 the first is at 6 as well, for as
+		long as one flip-flop takes, so the second counts two. With IN1 at 1 the gate looks only while the clock is 0, when the first is at rest. The inverter has the first go on as the clock rises, so that at clock 7 it is at 7.
+	*/
+	static #going_back_example() {
+		const parts = [
+			["logic_clock", -14, 2, 0, { frequency: 2 }], ["net_label", -7, -1, 0, null, "CLK"], ["logic_not", 9, 2, 0], ["net_label", 27, 7, 1, null, "EVEN"],
+			["logic_pull", 62, -2, 0, { way: "down" }], ["net_label", 62, -2, 0, null, "COUNT3"], ["logic_pull", 62, 8, 0], ["net_label", 62, 8, 0, null, "ONE"],
+			["net_label", -7, 18, 2, null, "CLK"], ["logic_input", -14, 20, 0], ["logic_nand", -6, 19, 0],
+			["net_label", 3, 13, 2, null, "COUNT2"], ["net_label", 3, 15, 2, null, "COUNT1"], ["net_label", 3, 17, 2, null, "EVEN"], ["logic_and", 4, 16, 0, { inputs: 4 }], ["net_label", 12, 13, 0, null, "SIX"]
+		];
+		const wires = [
+			[[-10, 2], [9, 2]], [[-7, 2], [-7, -1]], [[13, 2], [20, 2]], [[26, 4], [27, 4], [27, 7]],
+			[[-7, 18], [-6, 18]], [[-10, 20], [-6, 20]], [[0, 19], [4, 19]], [[3, 13], [4, 13]], [[3, 15], [4, 15]], [[3, 17], [4, 17]], [[10, 16], [20, 16]], [[12, 16], [12, 13]]
+		];
+		for (const [y, name, bits] of [[0, "COUNT", 3], [14, "LAPS", 4]]) {
+			for (let bit = 0; bit < bits; bit++) {
+				const x = 20 + 14 * bit;
+				parts.push(["logic_jk_flipflop", x, y, 0, { start: '0' }], ["net_label", x - 1, y, 2, null, "ONE"], ["net_label", x - 1, y + 4, 2, null, "ONE"], ["net_label", x + 7, y - 2, 0, null, name + bit]);
+				wires.push([[x - 1, y], [x, y]], [[x - 1, y + 4], [x, y + 4]], [[x + 6, y], [x + 7, y], [x + 7, y - 2]]);
+				if (bit < bits - 1) wires.push([[x + 7, y], [x + 9, y], [x + 9, y + 2], [x + 14, y + 2]]);
+			}
+			parts.push(["net_label", 80, y, 2, null, name + "[3..0]"], ["logic_hex_display", 86, y + 5, 0]);
+			wires.push([[80, y], [84, y], [84, y + 5], [86, y + 5]]);
+		}
+		const document = this.#laid_out(parts, wires, [[-4, 2], [81, 0], [15, 16], [81, 14]], [
+			[-14, 26, "LAPS is to count how often COUNT is at 6: once in a round. But after one round it is at 2.\nPress G and drag the slider at the top back: at clock 7 LAPS is still at 1. Then COUNT goes from 7 to 0, one bit after another, over 6 and 4.\nBack at clock 7, tap IN1 and run on: from there U3 looks only while CLK is 0, when COUNT is at rest, and LAPS counts right."]
+		]);
+		document.settings.rate = 1;
+		return document;
+	}
+
+	/*
 		The clock module (roadmap step 7.2) and what it drives: an accumulator, a register that takes the sum of itself and a number at each clock, as a computer's
 		A register does when it adds. The clear is 1 at first, so that the first clock makes the register's word known.
 	*/
@@ -4400,6 +4444,30 @@ show(lab);
 			R2: { leads: ["b7", "b3"] },
 			R3: { leads: ["e8", "e13"] }
 		}, [["d3", "d13", "black"]]);
+	}
+
+	/*
+		Parts that warm up by their own power, from cold: a 7805 with more to get rid of than it can, which shuts itself down, and a current mirror whose second transistor takes far
+		more power than its first, so far more current too.
+	*/
+	static #heat_example() {
+		const document = this.#laid_out([
+			["dc_voltage", 2, 6, 1, { voltage: 15 }], ["ground", 2, 10, 0], ["power", 2, 4, 0, null, "+15V"], ["capacitor", 7, 6, 1, { capacitance: 330e-9 }], ["ground", 7, 10, 0],
+			["regulator_7805", 12, 4, 0], ["ground", 15, 6, 0], ["capacitor", 20, 4, 1, { capacitance: 100e-9 }], ["ground", 20, 8, 0],
+			["resistor", 25, 4, 1, { resistance: 10, rating: 5 }], ["ground", 25, 8, 0],
+			["power", 34, 0, 0, null, "+15V"], ["resistor", 34, 0, 1, { resistance: 1500 }], ["npn_2n3904", 36, 8, 0, null, null, true], ["ground", 34, 10, 0],
+			["power", 42, 0, 0, null, "+15V"], ["resistor", 42, 0, 1, { resistance: 220, rating: 1 }], ["npn_2n3904", 40, 8, 0], ["ground", 42, 10, 0]
+		], [
+			[[2, 4], [7, 4]], [[2, 4], [2, 6]], [[7, 4], [12, 4]], [[7, 4], [7, 6]], [[18, 4], [20, 4]], [[20, 4], [25, 4]],
+			[[34, 4], [34, 6]], [[42, 4], [42, 6]], [[36, 8], [38, 8]], [[38, 8], [40, 8]], [[34, 5], [38, 5], [38, 8]]
+		], [[22, 4]], [
+			[2, 13, "U1 turns 5 W into heat. Its chip (P2) reaches 150 °C after 7.6 s,\nand from then on U1 gives only what keeps it there: OUT (P1) falls."],
+			[31, 13, "Q1 and Q2 have the same voltage at their bases, but Q2 turns more\npower into heat: it gets warmer (P4) and carries more (P3). 47 Ω\nunder each emitter would keep Q2 at 9.9 mA."]
+		]);
+		document.probes.push({ id: "P2", kind: "temperature", part: "U1" }, { id: "P3", kind: "current", part: "Q2", terminal: 2 }, { id: "P4", kind: "temperature", part: "Q2" });
+		document.settings.heat = "cold";
+		document.settings.rate = 1;
+		return document;
 	}
 
 	static #is_view(view) {

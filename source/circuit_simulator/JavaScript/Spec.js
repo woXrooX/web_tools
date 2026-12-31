@@ -464,7 +464,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"## Values",
 			'',
 			"- Every value is a JSON number in its unit as listed, with no prefix: SI units, so 4.7 kΩ is 4700, 100 nF is 1e-7, 10 mH is 0.01, 1 ms is 0.001, 2.2 µF is 0.0000022; temperatures in °C, a resistor's temperature coefficients in ppm/K and the inertia on a motor's shaft in g·cm², as datasheets give them.",
-			"- Temperature: every part is at the circuit's temperature (`temperature` under Settings), unless its `temperature` value is " + code("own") + ": then it is held at its `own_temperature`, in °C, as a part on a heat sink. A resistor's resistance at a temperature T is R (1 + TC1 ΔT + TC2 ΔT²), ΔT = T − " + this.#number(Physics.spice_celsius) + " °C, with `tc1` and `tc2` from its datasheet. Leave them all out unless the user asks for temperatures.",
+			"- Temperature: every part is at the circuit's temperature (`temperature` under Settings), unless its `temperature` value is " + code("own") + ": then it is held at its `own_temperature`, in °C, as a part on a heat sink. With the setting `heat` some parts warm up from the circuit's by their own power (see Settings). A resistor's resistance at a temperature T is R (1 + TC1 ΔT + TC2 ΔT²), ΔT = T − " + this.#number(Physics.spice_celsius) + " °C, with `tc1` and `tc2` from its datasheet. Leave them all out unless the user asks for temperatures.",
 			"- A value with choices (an instrument's meter, function, range, shape or load setting) is one of them, exactly as listed: a JSON string, or for a range a JSON number in its SI unit.",
 			"- A value outside its range, or of the wrong kind, takes its default, and the tool says so when the circuit opens.",
 			"- `series`: optional, on a part with a value that steps through an E series (a resistor's resistance, a capacitor's capacitance), beside `values`: one of " + Series.names.map((name) => code(name)).join(", ") + ", the series of IEC 60063 the editor steps its value through. It changes nothing in the simulation, and the value need not be one of the series'. Leave it out unless the user wants it.",
@@ -574,7 +574,8 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- A current probe is " + code({ id: "P3", kind: "current", part: "R1", terminal: 1 }) + ": the current into the part at that terminal, in amperes, as the part's panel reads it. `terminal` counts from 1, in the order of the type's terminals listed below; leave it out for 1. On a two-terminal part, terminal 2 reads minus terminal 1.",
 			"- A power probe is " + code({ id: "P4", kind: "power", part: "R1" }) + ": the power the part absorbs, in watts, negative while it delivers power.",
 			"- A motor's shaft has probes too, as " + code({ id: "P5", kind: "speed", part: "M1" }) + ": " + code("speed") + ", in rpm; " + code("torque") + ", in N·m, what its current makes before friction and load take their share; " + code("angle") + ", in degrees, how far it has turned since the run began; and, of a stepper alone, " + code("asked_angle") + ", the angle that its two currents ask for. Beside its angle that shows each step, and the steps it loses.",
-			"- `kind` is " + Circuit.probe_kinds.slice(0, -1).map((kind) => code(kind)).join(", ") + " or " + code(Circuit.probe_kinds[Circuit.probe_kinds.length - 1]) + "; leave it out for a voltage probe. A current or power probe names a part listed in `parts` that carries current: not " + code("ground") + ", " + code("net_label") + " or " + code("power") + ". One of a shaft names a motor.",
+			"- A temperature probe is " + code({ id: "P6", kind: "temperature", part: "Q1" }) + ": how hot the chip of a part is that warms up from its own power, in °C. It reads something only with the setting `heat` (see Settings).",
+			"- `kind` is " + Circuit.probe_kinds.slice(0, -1).map((kind) => code(kind)).join(", ") + " or " + code(Circuit.probe_kinds[Circuit.probe_kinds.length - 1]) + "; leave it out for a voltage probe. A current or power probe names a part listed in `parts` that carries current: not " + code("ground") + ", " + code("net_label") + " or " + code("power") + ". One of a shaft names a motor, and a temperature probe a part that warms up.",
 			"- Probe what the user wants to watch, as a filter's input and output, a resistor's current, a part's power or a motor's speed. The scope opens when a circuit has probes; four get colors of their own, the rest repeat them dashed.",
 			'',
 			"## Notes",
@@ -591,6 +592,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"- `voltages`: true or false, default " + settings.voltages + ": colors every wire by its voltage.",
 			"- `current_scale`: amperes, above 0, default " + this.#number(settings.current_scale) + ": current dots move |I| / current_scale grid squares a second.",
 			"- `temperature`: the circuit's temperature in °C, " + this.#number(Parts.temperatures.min) + " to " + this.#number(Parts.temperatures.max) + ", default " + this.#number(settings.temperature) + ", SPICE's: every part follows it, but one held at its own (see Values). Outside a part's datasheet range the tool warns.",
+			"- `heat`: " + code("warm") + " or " + code("cold") + ": these warm up from their own power, by their datasheets, and behave as hot as they are: " + this.#heated() + ". The circuit's temperature is then that of the air around them. With " + code("warm") + " a run starts with them as warm as they get in the end, or cold where one of them has no temperature at which it stays; with " + code("cold") + " it starts with them at the circuit's temperature, as when the power comes on, and they take seconds to minutes to get there: use a `rate` of 1. Leave it out, and every part stays at the circuit's temperature.",
 			"- `shown`: which view opens, " + this.#codes(Circuit.views) + " (side by side where the screen is wide enough), default " + code(settings.shown) + '.',
 			"- `corner`: only with `nmos_sky130` or `pmos_sky130`: how their chip came out, " + this.#corners() + ". Leave it out for a typical one.",
 			"- `parasitics`: true or false, default " + settings.parasitics + ": whether a breadboard's contacts, rails and strips have their real resistance and capacitance (see Breadboards).",
@@ -676,7 +678,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 			"  - parts under `components`, and the format's name written another way, as " + code("Circuit Simulator") + '.',
 			"- Does not guess a name that several types share, as " + this.drift.shared.map((name) => code(name)).join(", ") + ": it leaves that part out, and a key that means nothing here too.",
 			"- Leaves out a part's `place`, or a jumper, that names no hole: the part then waits beside the board.",
-			"- Leaves out a probe of a kind it does not know, a current or power probe whose part is missing or carries no current, and a shaft's probe whose part is no motor that has it; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",
+			"- Leaves out a probe of a kind it does not know, a current or power probe whose part is missing or carries no current, a shaft's probe whose part is no motor that has it, and a temperature probe whose part does not warm up; clips a current probe on terminal 1 when its terminal is not one of its part's, and reads a probe from ground when its reference is not two integers.",
 			"- Leaves out an instance of a block that is not in `blocks` or that would put a block inside itself, an override that names no value in its instance, a `level` that is none of the four, a `package` that it cannot read, a `color` that is not `#` and six digits from 0 to f, and a probe whose `path` names no instance.",
 			"- Lists every repair and everything it left out when the circuit opens. Write the real names anyway.",
 			'',
@@ -970,6 +972,14 @@ show(lab.set("R1", { resistance: chosen }));`;
 		return words.join(", ");
 	}
 
+	// The types whose parts their own power warms up (Parts.heated).
+	static #heated() {
+		const types = [];
+		for (const type of Parts.order)
+			if (Parts.heated(type)) types.push('`' + type + '`');
+		return types.slice(0, -1).join(", ") + " and " + types[types.length - 1];
+	}
+
 	// A spectrum's windows, by their values (roadmap step 8.3).
 	static #windows() {
 		const values = [];
@@ -1046,7 +1056,7 @@ show(lab.set("R1", { resistance: chosen }));`;
 		const named = '`' + field.key + '`' + (field.label.toLowerCase() === field.key ? '' : " (" + Curves.lower(field.label) + ')');
 		if (field.net) return named + ": text, a net's name, 1 to " + Parts.name_limit + " characters on one line, default `" + JSON.stringify(field.initial) + "`. " + field.hint;
 		if (field.loose) return named + ": text" + (field.lines ? " of many lines" : '') + ", at most " + (field.most || Parts.text_limit) + " characters, default `" + JSON.stringify(field.initial) + "`. " + field.hint;
-		if (field.text) return '`' + field.key + "`: text, an expression as SPICE's B source takes it, at most " + Parts.text_limit + " characters, default " + '`' + JSON.stringify(field.initial) + "`. It reads " + '`V(NAME)`, the voltage of the net a net label names, `V(A, B)`, `I(V1)`, the current into the first terminal of a DC, pulse or sine voltage source, an inductor or a switch, and `time`, in seconds; + - * / ^, comparisons, `a ? b : c`, `pi`, and ' + Object.keys(Expression.functions).map((name) => '`' + name + '`').join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m.";
+		if (field.text) return '`' + field.key + "`: text, an expression as SPICE's B source takes it, at most " + Parts.text_limit + " characters, default " + '`' + JSON.stringify(field.initial) + "`. It reads " + '`V(NAME)`, the voltage of the net a net label names, `V(A, B)`, `I(V1)`, the current into the first terminal of a DC, pulse or sine voltage source, an inductor or a switch, `time`, in seconds, and `temper`, the circuit\'s temperature in °C; + - * / ^, comparisons, `a ? b : c`, `pi`, and ' + Object.keys(Expression.functions).map((name) => '`' + name + '`').join(", ") + ". SPICE's scale factors: 1k, 1meg, 1m.";
 		if (field.choices) {
 			const choices = field.choices.map((choice) => '`' + JSON.stringify(choice.value) + '`' + (String(choice.value) === choice.label ? '' : " (" + choice.label + ')'));
 			let text = named + ": one of " + choices.join(", ") + ", default `" + JSON.stringify(field.initial) + "`.";

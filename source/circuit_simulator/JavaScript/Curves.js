@@ -75,7 +75,7 @@ class Curves {
 			for (const field of definition.values) {
 				if (field.choices || field.rating || field.text || !Parts.applies(field, part.values) || (!every && (field.dc === false || field.unit === "none"))) continue;
 				const other = Object.is(field.initial, part.values[field.key]) ? (Object.is(field.min, field.initial) ? field.max : field.min) : field.initial;
-				const stepped = this.#stepped(part, field.key, other, nodes);
+				const stepped = this.#stepped(document, part, field.key, other, nodes);
 				if (every ? JSON.stringify(stepped) === JSON.stringify(base) : Engine.changes({ node_count: 0, elements: base }, { node_count: 0, elements: stepped }) === null) continue;
 				const { min, max } = Parts.range(field, part.values);
 				variables.push({ key: part.id + '.' + field.key, part: part.id, value: field.key, label: part.id + ' ' + this.lower(field.label), unit: field.unit, min: min, max: max, usual: field.usual || 1, now: part.values[field.key] });
@@ -260,7 +260,7 @@ class Curves {
 			const part = compiled.whole.simulated.get(inner.variable.part);
 			for (const [index, value] of outer.values.entries()) {
 				const other = Object.assign({}, part, { values: Object.assign({}, part.values, { [outer.variable.value]: value }) });
-				const found = this.#part_steps(compiled, other, inner.variable, inner.values, "The sweep, with " + outer.variable.label + ' ' + Units.format(value, outer.variable.unit));
+				const found = this.#part_steps(document, compiled, other, inner.variable, inner.values, "The sweep, with " + outer.variable.label + ' ' + Units.format(value, outer.variable.unit));
 				if (found.problem) return found;
 				outer.steps[index].inner = found.steps;
 			}
@@ -353,10 +353,10 @@ class Curves {
 
 	/////////// Helpers
 
-	// A part's elements with one value changed, as compile lists them: without a track whose ends are on one net.
-	static #stepped(part, key, value, nodes) {
+	// A part's elements with one value changed, as compile lists them: with the heat of one that warms up (Parts.elements), and without a track whose ends are on one net.
+	static #stepped(document, part, key, value, nodes) {
 		const copy = Object.assign({}, part, { values: Object.assign({}, part.values, { [key]: value }) });
-		return Parts.elements(copy, nodes).filter((element) => element.kind !== "track" || element.nodes[0] !== element.nodes[1]);
+		return Parts.elements(copy, nodes, document.settings).filter((element) => element.kind !== "track" || element.nodes[0] !== element.nodes[1]);
 	}
 
 	// What a point sets on a part's elements: every value each has that it can change (Engine.value_keys), so the point does not depend on the one before.
@@ -374,18 +374,18 @@ class Curves {
 		const { variable, values } = found;
 		if (at !== null) Analyses.place(values, at);
 		if (variable.part === null) return { variable: variable, values: values, steps: values.map((value) => ({ temperature: Physics.kelvin(value) })) };
-		return Object.assign({ variable: variable, values: values }, this.#part_steps(compiled, compiled.whole.simulated.get(variable.part), variable, values, what));
+		return Object.assign({ variable: variable, values: values }, this.#part_steps(document, compiled, compiled.whole.simulated.get(variable.part), variable, values, what));
 	}
 
 	// What each value of a variable sets on the elements of its part: { steps }, or { problem }, with the first value that does not go with the part's others (valid in Parts.types).
-	static #part_steps(compiled, part, variable, values, what) {
+	static #part_steps(document, compiled, part, variable, values, what) {
 		const { valid } = Parts.types[part.type];
 		const nodes = compiled.whole.part_nodes.get(part.id);
 		const steps = [];
 		for (const value of values) {
 			const unfit = valid ? valid(Object.assign({}, part.values, { [variable.value]: value })) : null;
 			if (unfit) return { problem: what + ": " + variable.label + ' ' + Units.format(value, variable.unit) + " is none that " + part.id + " can have. " + unfit };
-			steps.push({ changes: this.#changes(this.#stepped(part, variable.value, value, nodes)) });
+			steps.push({ changes: this.#changes(this.#stepped(document, part, variable.value, value, nodes)) });
 		}
 		return { steps: steps };
 	}

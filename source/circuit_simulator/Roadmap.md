@@ -127,6 +127,7 @@ Phase 7 · A computer
 - [x] 7.4 The reference computer · 2026-12-24
 - [x] 7.5 Debugger · 2026-12-27
 - [x] 7.6 All the way down to transistors · 2026-12-27
+- [x] 7.7 Going back in time · 2026-12-30
 
 Phase 8 · Analog in depth
 
@@ -356,6 +357,7 @@ Invisible on its own, but every later step is faster and safer because of it.
 | Wires and parts, with the Measure tool | Readings on the board, and their list | Right | Footer, with a tab | Clear, with another tool |
 | The circuit's name | Circuits, with Duplicate and Delete at each, and examples | A menu under it | A menu over the footer | A choice other than Duplicate and Delete, or Escape |
 | The time or the speed | Speed and simulation settings | A menu under it | A menu over the footer | A choice, or Escape |
+| Go back in time, beside One clock, or G; and whatever else shows an earlier moment (step 7.7) | The slider over the run so far | A second row of the header | The same | The button again, or G on the slider |
 | ⋯ | New, Open, Save, Paste, Import a SPICE netlist (step 9.1), Share and export (step 9.4), Guided labs (step 9.5), Build a computer (step 7.4), Validate, Keys, Format for AI (step 2.10), Clear, web_tools | A menu under it | A menu over the footer | A choice, or Escape |
 | The status pill, over the boards, or the tab Problems | Errors, warnings and notices, with Show | Footer | Footer | Its tab again, the footer's − or ✕, or J; the pill stays while there is something to report |
 | The tab Sweep, or Show its I–V curve in a part's panel (step 3.3) | The DC sweep, the part's curve, or another analysis: a frequency response, noise, a run in time, a spectrum (steps 8.1 to 8.4), with its setup | Footer | Footer | As the scope |
@@ -878,6 +880,21 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 
 - The example programs give identical results at gate level and at switch level (tests), and the timing differences are shown.
 
+### 7.7 Going back in time
+
+The owner's choice of 2026-12-30: "Drag a slider back through a digital run to the moment something went wrong."
+
+**Build**
+
+- A slider over the whole run so far. Drag it back, and the board, its switches, the scope, the logic analyzer, the debugger, the memories and the list of problems show that moment.
+- Other ways to the same place: from clock to clock, a clock or a time that is typed, a press on the times under the scope and the timing diagram, a row of the debugger's trace, the last breakpoint, microstep or instruction, and the moment of a problem in the list.
+- From an earlier moment the run goes on as it went, or in another way where a switch or a value is changed there.
+
+**Done when**
+
+- Looking back changes nothing: each example that is looked back into is the same to the last bit as one that is not, and one that is changed at an earlier moment is the same as one to which that was done at first (tests).
+- In the example Going back in time: a wrong count, the pulse of 18.4 ns that is to blame is found from the wrong number alone, and from the clock before it the run goes on with the right one.
+
 ## Phase 8 · Analog in depth
 
 ### 8.1 AC analysis and Bode plots
@@ -1053,10 +1070,9 @@ The protocol's levels (analog, switch, gate, block) become real here, each teste
 
 ## Later, not scheduled
 
-- Time travel: scrub back through the history of a digital run.
 - Hardware description languages: export gate-level blocks as Verilog (Digital and Logisim-evolution both export HDL).
 - Microcontrollers on the breadboard.
-- Thermal simulation: self-heating and junction temperature over time. The protocol's steady-state formula comes first.
+- Heat sinks, and the heat that one part gives another. Parts warm up from their own power since 2026-12-30.
 - Photodiodes, phototransistors, optocouplers and speakers.
 - Hobby servos, such as the SG90. Its datasheet gives a speed and a torque but nothing of the motor and the control circuit inside, so a source has to come first.
 

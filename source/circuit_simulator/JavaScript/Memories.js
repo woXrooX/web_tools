@@ -557,8 +557,11 @@ class LiveMemory {
 		for (let word = 0; word < words; word++) this.#join(word);
 	}
 
-	// What a snapshot, or the answer to the command that began it, tells of the lanes: returns { written, read }, the addresses that something was written to and that were read since the one before.
-	take(lanes) {
+	/*
+		What a snapshot, or the answer to the command that began it, tells of the lanes: returns { written, read }, the addresses that something was written to and that were read since the one before. moved: whether it shows another moment of the run's past (App.js, look), of which nobody says what was written: then
+		the words that are others than before count for that.
+	*/
+	take(lanes, moved = false) {
 		const [written, read] = [new Set(), new Set()];
 		const words = this.values.length;
 		this.reading.clear();
@@ -568,8 +571,11 @@ class LiveMemory {
 			for (let place = 0; place < count; place++) {
 				const word = lane.whole ? place : lane.written[place];
 				if (word >= words) continue;
+				const value = values[word];
+				const unknown = unknowns[word];
 				values[word] = lane.values[place];
 				unknowns[word] = lane.unknowns[place];
+				if (moved && (value !== values[word] || unknown !== unknowns[word])) written.add(word);
 			}
 			for (const [set, addresses] of [[written, lane.written], [read, lane.read], [this.reading, lane.reading]])
 				for (const word of addresses)

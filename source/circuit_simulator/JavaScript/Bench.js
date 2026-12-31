@@ -212,9 +212,9 @@ class Bench extends Camera {
 			if (!spot) return null;
 			const body = Breadboard.body(part, spot);
 			if (probe.kind !== "current") {
-				const aside = Circuit.shaft_place(part, probe.kind);
+				const aside = Circuit.inner_place(part, probe.kind);
 				if (!aside) return { point: [body.x, body.y], reference: null, toward: null };
-				// On the motor's rim, which has a radius of 0.9 on the schematic.
+				// On a motor's rim, which has a radius of 0.9 on the schematic, or as far out on another part.
 				return { point: [body.x + aside[0] * body.width / 1.8, body.y + aside[1] * body.height / 1.8], reference: null, toward: null, aside: aside };
 			}
 			const lead = Packages.of(part).leads.indexOf(probe.terminal - 1);

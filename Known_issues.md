@@ -8,7 +8,10 @@ What we know to be wrong in web_tools and have not fixed yet, for all tools in o
 
 ## Open
 
-Nothing that we know of.
+### circuit_simulator
+
+- A circuit with a 2N7000, BS170 or BS250 does not run at 278 °C or more, though a temperature can be up to 400 °C. To see it, open the example CMOS inverter and NAND gate and set Temperature to 280 °C in the time's settings: "The circuit's equations have no unique solution: a node's voltage is not defined by anything connected to it." The reason: at 277.6 °C a potential in the model falls to 0, and its equations end there (Devices.js, Mosfet). A way around it: 277 °C at most. The datasheets end at 150 °C.
+- On the breadboard, the dashed line to a part that lies beside the board can run on a jumper for a part of its way. To see it, take an empty circuit with a TLC555 and a capacitor, one end of it wired to CONT. On a BusBoard BB830 put the chip's pin 1 into e13, leave the capacitor beside the board and lay a jumper from g13 to c17: the capacitor's line goes up on the jumper. The reason: these lines are laid without asking where the jumpers run (Tray.js). A way around it: put the part on the board too.
 
 ## Not tested yet
 

@@ -25,7 +25,7 @@
 	  does. setup calls it, and the engine again when the circuit's temperature changes (Engine.set_temperature).
 	- sweep_start() and sweep_accept(), for a device that predicts its next DC sweep point (roadmap step 3.3: the diode, and the transistors).
 	- link(engine), for a device that reads another's current (roadmap step 4.2: F, H and a behavioral source) or works with another (a motor's winding with its rotor, step 4.9; a driver's half-bridge with its inputs, step 4.10; two coupled inductors, step 8.5): called after every device's setup, when the engine knows each one's branch (Engine.branch_of).
-	- restart(), settle(engine, only_operate), event(engine, before) and accept(engine), for a device with a mechanical
+	- restart(), settle(engine, only_operate, warmed), event(engine, before) and accept(engine), for a device with a mechanical
 	  state (roadmap step 4.6: Contact and Coil; step 4.9: Rotor) or another that lasts (step 4.10: DriverInput): the start of a run,
 	  a DC solution found, a step solved and a step accepted. A probe reads a step before it is accepted, so measure goes by the solution.
 	- noise(engine), for a device with noise of its own (roadmap step 8.4): its sources of noise at the operating point just solved, each independent of the others,
@@ -75,12 +75,15 @@ class Resistor {
 	nodes = null;
 	resistance = 0;
 	conductance = 0;
-	// What the temperature makes of its resistance: R (1 + TC1 dT + TC2 dT^2) is resistance times factor.
+	// What the temperature makes of its resistance: R (1 + TC1 dT + TC2 dT^2) is resistance times factor. steady: it makes nothing of it.
 	factor = 1;
+	steady = true;
 
 	#tc1 = 0;
 	#tc2 = 0;
 	#own = null;
+	// Its temperature now, in kelvin.
+	#kelvin = 0;
 	#term = 0;
 
 
@@ -92,6 +95,7 @@ class Resistor {
 		this.resistance = element.resistance;
 		this.#tc1 = element.tc1 || 0;
 		this.#tc2 = element.tc2 || 0;
+		this.steady = this.#tc1 === 0 && this.#tc2 === 0;
 		this.#own = typeof element.temperature === "number" ? element.temperature : null;
 		this.conductance = 1 / element.resistance;
 	}
@@ -103,7 +107,13 @@ class Resistor {
 
 	// The resistance at its temperature (factor). The engine calls it when the circuit's temperature changes.
 	temperature_update(engine) {
-		this.factor = Resistor.factor(this.#tc1, this.#tc2, (this.#own === null ? engine.temperature : this.#own) - engine.nominal_temperature);
+		this.heat_to(engine, this.#own === null ? engine.temperature : this.#own);
+	}
+
+	// The same at the temperature that its chip has in the present iteration (Heat.js).
+	heat_to(engine, kelvin) {
+		this.#kelvin = kelvin;
+		this.factor = Resistor.factor(this.#tc1, this.#tc2, kelvin - engine.nominal_temperature);
 		this.#conduct(engine);
 	}
 
@@ -124,7 +134,16 @@ class Resistor {
 	}
 
 	noise(engine) {
-		return [{ cause: "thermal", place: '', from: engine.row(this.nodes[0]), to: engine.row(this.nodes[1]), density: Noise.thermal(this.#own === null ? engine.temperature : this.#own, this.conductance), power: 0 }];
+		return [{ cause: "thermal", place: '', from: engine.row(this.nodes[0]), to: engine.row(this.nodes[1]), density: Noise.thermal(this.#kelvin, this.conductance), power: 0 }];
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#tc1, this.#tc2, this.#own, this.#kelvin, this.#term];
+	}
+
+	set privates(values) {
+		[this.#tc1, this.#tc2, this.#own, this.#kelvin, this.#term] = values;
 	}
 
 
@@ -309,6 +328,15 @@ class Capacitor {
 		const current = engine.accepted[this.state + 1];
 		return { voltage: voltage, current: current, power: voltage * current, charge: engine.accepted[this.state] };
 	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element];
+	}
+
+	set privates(values) {
+		[this.#element] = values;
+	}
 }
 
 /*
@@ -412,6 +440,15 @@ class Inductor {
 		return { voltage: voltage, current: current, power: voltage * current, second: engine.accepted[this.state] };
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#coupled];
+	}
+
+	set privates(values) {
+		[this.#coupled] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -494,6 +531,15 @@ class Mutual {
 
 	measure() {
 		return { voltage: 0, current: 0, currents: [], power: 0 };
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element, this.#first, this.#second];
+	}
+
+	set privates(values) {
+		[this.#element, this.#first, this.#second] = values;
 	}
 }
 
@@ -676,6 +722,15 @@ class Source {
 	noise(engine) {
 		return this.resistance === null ? [] : [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, this.resistance), power: 0 }];
 	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#series];
+	}
+
+	set privates(values) {
+		[this.#series] = values;
+	}
 }
 
 /*
@@ -804,6 +859,15 @@ class Supply {
 		const voltage = engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]);
 		const current = engine.solution[this.branch];
 		return { voltage: voltage, current: current, power: voltage * current, mode: this.#shorted ? "cc" : Supply.mode_of(voltage, -current, this.voltage, this.current) };
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#shorted];
+	}
+
+	set privates(values) {
+		[this.#shorted] = values;
 	}
 
 
@@ -1081,6 +1145,15 @@ class Contact {
 	noise(engine) {
 		return [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, 1 / (this.touching(engine) ? this.#resistance : this.#insulation)), power: 0 }];
 	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#resistance, this.#insulation, this.#bounce, this.#seed, this.#coil_id, this.#when, this.#moves, this.#changes];
+	}
+
+	set privates(values) {
+		[this.#resistance, this.#insulation, this.#bounce, this.#seed, this.#coil_id, this.#when, this.#moves, this.#changes] = values;
+	}
 }
 
 /*
@@ -1144,6 +1217,8 @@ class Coil {
 
 	#element = null;
 	#arrival = -Infinity;
+	// Whether it took its own current away as it operated at a run's start (settle).
+	#cuts = false;
 	#resolution = 0;
 
 
@@ -1203,10 +1278,13 @@ class Coil {
 		A DC solution was found (Engine.#settle): whether the armature goes elsewhere at its current; then it and its
 		contacts are there at once, and the circuit is solved again. only_operate: from rest, at a run's start, it can
 		only operate, so a relay that cuts its own current (a buzzer) starts operated and releases as time goes on.
+		warmed: whether parts have warmed up since (Heat.js). One that was held until then releases where that takes its
+		current.
 	*/
-	settle(engine, only_operate) {
+	settle(engine, only_operate, warmed) {
 		const operated = this.#wanted(Math.abs(engine.solution[this.branch]));
-		if (operated === this.operated || (only_operate && !operated)) return false;
+		if (!warmed) this.#cuts = this.operated && !operated;
+		if (operated === this.operated || (only_operate && !operated && (!warmed || this.#cuts))) return false;
 		this.operated = operated;
 		this.#arrival = -Infinity;
 		for (const contact of this.contacts) contact.settle_with(operated);
@@ -1254,6 +1332,15 @@ class Coil {
 	// The heat of its wire, a voltage in series with it.
 	noise(engine) {
 		return [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, this.#element.resistance), power: 0 }];
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element, this.#arrival, this.#cuts, this.#resolution];
+	}
+
+	set privates(values) {
+		[this.#element, this.#arrival, this.#cuts, this.#resolution] = values;
 	}
 
 
@@ -1378,6 +1465,15 @@ class Timing {
 	measure() {
 		return { voltage: this.#period, current: 0, power: 0, second: this.#high };
 	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#rise, this.#period, this.#high, this.#before];
+	}
+
+	set privates(values) {
+		[this.#rise, this.#period, this.#high, this.#before] = values;
+	}
 }
 
 /*
@@ -1404,6 +1500,9 @@ class Diode {
 	// What the last load computed of each junction: its limited voltage, its current and their slope. inner and cathode: its two ends, inner behind RS where there is one (Engine.place_of); term: its conductance, and after it its current.
 	static columns = { numbers: ["voltage", "current", "conductance"], wholes: ["inner", "cathode", "state", "term"] };
 
+	// How many of these numbers, the first ones, are voltages that limiting holds back (Engine.added_at).
+	static limited = 1;
+
 	/*
 		SPICE's energy gap of silicon against temperature, in eV (L. W. Nagel, SPICE2; ngspice-47 diotemp.c, TLEV 0):
 		E_g(T) = 1.16 - 7.02e-4 T^2 / (T + 1108), with T in kelvin, and its value at REFTEMP (300.15 K) as ngspice
@@ -1419,6 +1518,9 @@ class Diode {
 
 	// Of a device that no point of a DC sweep was accepted for.
 	static #none = [];
+
+	// How closely, as a part of IBV, the breakdown is matched for heat_to.
+	static #matched = 1e-12;
 
 
 	/////////// APIs
@@ -1657,7 +1759,12 @@ class Diode {
 	*/
 	temperature_update(engine) {
 		const kelvin = this.#own === null ? engine.temperature : this.#own;
-		this.bank.cards[this.place] = this.bank.card(kelvin + this.#name, () => this.#card(engine, kelvin));
+		this.bank.cards[this.place] = this.bank.card(kelvin + this.#name, () => this.#card(engine, kelvin, engine.options.reltol));
+	}
+
+	// The model at the temperature that its chip has in the present iteration (Heat.js). Its breakdown is matched to the last digits, as its currents at two temperatures close to each other are compared.
+	heat_to(engine, kelvin) {
+		this.bank.give(this.place, this.#card(engine, kelvin, Diode.#matched));
 	}
 
 	// A DC sweep's point was accepted (Engine's sweep_point): its junction voltage, for the next point's prediction. A new curve forgets them (sweep_start).
@@ -1692,11 +1799,20 @@ class Diode {
 		return sources;
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#own, this.#name, this.#series, this.#branch, this.#swept];
+	}
+
+	set privates(values) {
+		[this.#own, this.#name, this.#series, this.#branch, this.#swept] = values;
+	}
+
 
 	/////////// Helpers
 
-	// The model's numbers at a temperature in kelvin, as evaluate reads them (temperature_update). A breakdown voltage of Infinity is none.
-	#card(engine, kelvin) {
+	// The model's numbers at a temperature in kelvin, as evaluate reads them (temperature_update). A breakdown voltage of Infinity is none. tolerance: how closely that is matched to IBV, as a part of it.
+	#card(engine, kelvin, tolerance) {
 		const model = this.model;
 		const gap = Diode.#gap;
 		const nominal = model.tnom === null ? engine.nominal_temperature : Physics.kelvin(model.tnom);
@@ -1730,7 +1846,7 @@ class Diode {
 			saturation: saturation,
 			emission: emission,
 			critical: emission * Math.log(emission / (Math.SQRT2 * saturation)),
-			breakdown: model.bv === null ? Infinity : this.#match_breakdown(model.bv - model.tcv * (kelvin - nominal), engine.options.reltol, thermal, emission, saturation),
+			breakdown: model.bv === null ? Infinity : this.#match_breakdown(model.bv - model.tcv * (kelvin - nominal), tolerance, thermal, emission, saturation),
 			breakdown_emission: emission,
 			knee: model.ikf || 0,
 			potential: potential,
@@ -1747,17 +1863,16 @@ class Diode {
 	/*
 		The breakdown voltage used in the equations, matched so the reverse current at the breakdown voltage bv (at its
 		temperature) is IBV (diotemp.c, level 1 with area 1 and multiplier 1), with the saturation current and V_T at
-		that temperature. Iterates as ngspice does, up to 25 times, to a tolerance of RELTOL times IBV.
+		that temperature. Iterates as ngspice does, up to 25 times, to a tolerance that is a part of IBV, RELTOL there.
 	*/
-	#match_breakdown(bv, reltol, thermal, emission, saturation) {
+	#match_breakdown(bv, tolerance, thermal, emission, saturation) {
 		const current = this.model.ibv;
 		if (current < saturation * bv / thermal) return bv;
-		const tolerance = reltol * current;
 		let breakdown = bv - emission * Math.log(1 + current / saturation);
 		for (let iteration = 0; iteration < 25; iteration++) {
 			breakdown = bv - emission * Math.log(current / saturation + 1 - breakdown / thermal);
 			const matched = saturation * (Math.exp((bv - breakdown) / emission) - 1 + breakdown / thermal);
-			if (Math.abs(matched - current) <= tolerance) break;
+			if (Math.abs(matched - current) <= tolerance * current) break;
 		}
 		return breakdown;
 	}
@@ -1848,6 +1963,15 @@ class Controlled {
 		return { voltage: voltage, current: current, power: voltage * current };
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#sense, this.#sense_branch, this.#term];
+	}
+
+	set privates(values) {
+		[this.#sense, this.#sense_branch, this.#term] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -1866,8 +1990,8 @@ class Controlled {
 
 /*
 	SPICE's behavioral source, B (roadmap step 4.2; ngspice user's manual, "Bxxxx: Nonlinear dependent source (ASRC)"): a
-	voltage or a current between its two nodes that is any expression of node voltages, branch currents and time.
-	program: { tree, inputs } as Expression.bind makes them. Each iteration evaluates it with its exact slopes and
+	voltage or a current between its two nodes that is any expression of node voltages, branch currents, time and the temperature.
+	program: { tree, inputs } as Expression.bind makes them; temperature: its own in kelvin, or the circuit's. In a chip that warms up from its own power the temperature is an unknown as a current is (Heat.js, Parts.elements). Each iteration evaluates it with its exact slopes and
 	stamps its tangent, f(x0) + Σ f_k (x_k - x0_k), so Newton-Raphson has the true Jacobian. It has converged when the
 	expression at the solution matches the tangent the solve used, within RELTOL plus VNTOL or ABSTOL, which is the
 	error its equation is left with. Source stepping scales its value, as ngspice-47 does (asrcload.c).
@@ -1875,6 +1999,15 @@ class Controlled {
 	Where the expression has no finite value (a logarithm of a negative number, a division by 0), the solve fails and says so.
 */
 class Behavioral {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// What an addition counts for that is no input's slope (#parts): 1, and what is left of the value at inputs of 0.
+	static #one = -1;
+	static #constant = -2;
+
+
 	/////////////////////////// Object
 
 	/////////// Variables
@@ -1885,12 +2018,21 @@ class Behavioral {
 	branch = -1;
 	// Whether its expression jumps (Expression.jumps): what the engine asks of the circuit's sources (#doubtful in Engine.js).
 	jumps = false;
+	// What it adds to the equations (Engine.stamp_all).
+	adds = null;
 
 	#program = null;
 	#branches = [];
 	#inputs = null;
 	#value = 0;
 	#slopes = null;
+	// The place of the input that is the temperature, -1 without one; that temperature, in °C (temperature_update).
+	#warm = -1;
+	#celsius = 0;
+	#own = null;
+	// For each addition 1 or -1, and what it counts for: the slope of an input, by its place, or #constant or #one.
+	#signs = [];
+	#parts = [];
 
 
 	/////////// APIs
@@ -1903,30 +2045,47 @@ class Behavioral {
 		this.#program = element.program;
 		this.#inputs = new Float64Array(element.program.inputs.length);
 		this.#slopes = new Float64Array(element.program.inputs.length);
+		for (const [index, { temperature }] of element.program.inputs.entries())
+			if (temperature) this.#warm = index;
+		this.#own = typeof element.temperature === "number" ? element.temperature : null;
 	}
 
 	setup(engine) {
-		if (this.output !== "voltage") return;
-		this.branch = engine.add_branch();
-		const a = engine.row(this.nodes[0]);
-		const b = engine.row(this.nodes[1]);
-		engine.reserve(a, this.branch);
-		engine.reserve(b, this.branch);
-		engine.reserve(this.branch, a);
-		engine.reserve(this.branch, b);
+		if (this.output === "voltage") this.branch = engine.add_branch();
+		this.temperature_update(engine);
 	}
 
+	temperature_update(engine) {
+		this.#celsius = Physics.celsius(this.#own === null ? engine.temperature : this.#own);
+	}
+
+	// Once every device has its branch: its inputs, and what it adds, a current in the equations of both its nodes, or a voltage in its branch's.
 	link(engine) {
+		this.adds = { rows: [], columns: [], values: null };
 		this.#branches = [];
-		for (const input of this.#program.inputs) this.#branches.push(input.element === undefined ? engine.row(input.node) : engine.branch_of(input.element, this.id));
-		for (const column of this.#branches) {
-			if (this.output === "voltage") {
-				engine.reserve(this.branch, column);
-				continue;
-			}
-			engine.reserve(engine.row(this.nodes[0]), column);
-			engine.reserve(engine.row(this.nodes[1]), column);
+		for (const { node, element } of this.#program.inputs) this.#branches.push(element !== undefined ? engine.branch_of(element, this.id) : node !== undefined ? engine.row(node) : -1);
+		const a = engine.row(this.nodes[0]);
+		const b = engine.row(this.nodes[1]);
+		const j = this.branch;
+		if (this.output === "voltage") {
+			this.#add(engine, a, j, 1, Behavioral.#one);
+			this.#add(engine, b, j, -1, Behavioral.#one);
+			this.#add(engine, j, a, 1, Behavioral.#one);
+			this.#add(engine, j, b, -1, Behavioral.#one);
+			for (const [index, column] of this.#branches.entries())
+				if (column >= 0) this.#add(engine, j, column, -1, index);
+			this.#add(engine, j, -1, 1, Behavioral.#constant);
 		}
+		else {
+			this.#add(engine, a, -1, -1, Behavioral.#constant);
+			this.#add(engine, b, -1, 1, Behavioral.#constant);
+			for (const [index, column] of this.#branches.entries()) {
+				if (column < 0) continue;
+				this.#add(engine, a, column, 1, index);
+				this.#add(engine, b, column, -1, index);
+			}
+		}
+		this.adds.values = new Float64Array(this.adds.rows.length);
 	}
 
 	load(engine) {
@@ -1939,7 +2098,8 @@ class Behavioral {
 		let predicted = this.#value;
 		for (let index = 0; index < count; index++) {
 			predicted += this.#slopes[index] * (this.#inputs[index] - before[index]);
-			const slope = result.slopes ? result.slopes[index] * engine.source_factor : 0;
+			// The temperature is none of the unknowns here.
+			const slope = result.slopes && index !== this.#warm ? result.slopes[index] * engine.source_factor : 0;
 			this.#slopes[index] = slope;
 			if (!Number.isFinite(slope)) finite = false;
 		}
@@ -1954,29 +2114,19 @@ class Behavioral {
 		this.#value = value;
 		if (engine.notes !== null) {
 			const inputs = [];
-			for (const [index, { node = null, element = null }] of this.#program.inputs.entries()) inputs.push({ node: node, element: element, value: this.#inputs[index], slope: this.#slopes[index] });
+			for (const [index, { node = null, element = null, temperature = false }] of this.#program.inputs.entries()) inputs.push({ node: node, element: element, temperature: temperature || (element !== null && engine.device(element) instanceof Heat), value: this.#inputs[index], slope: this.#slopes[index] });
 			engine.notes.tell({ state: this.output, value: value, inputs: inputs });
 		}
 
 		let constant = value;
 		for (let index = 0; index < count; index++) constant -= this.#slopes[index] * this.#inputs[index];
-		if (this.output === "current") {
-			engine.stamp_current(this.nodes[0], this.nodes[1], constant);
-			for (let index = 0; index < count; index++) {
-				engine.stamp(engine.row(this.nodes[0]), this.#branches[index], this.#slopes[index]);
-				engine.stamp(engine.row(this.nodes[1]), this.#branches[index], -this.#slopes[index]);
-			}
-			return;
-		}
-		const a = engine.row(this.nodes[0]);
-		const b = engine.row(this.nodes[1]);
-		const j = this.branch;
-		engine.stamp(a, j, 1);
-		engine.stamp(b, j, -1);
-		engine.stamp(j, a, 1);
-		engine.stamp(j, b, -1);
-		for (let index = 0; index < count; index++) engine.stamp(j, this.#branches[index], -this.#slopes[index]);
-		engine.stamp_rhs(j, constant);
+		for (const [at, part] of this.#parts.entries()) this.adds.values[at] = this.#signs[at] * (part === Behavioral.#one ? 1 : part === Behavioral.#constant ? constant : this.#slopes[part]);
+		engine.stamp_all(this.adds);
+	}
+
+	// How much each of its additions is (Engine.added).
+	added() {
+		return this.adds.values;
 	}
 
 	measure(engine) {
@@ -1990,11 +2140,31 @@ class Behavioral {
 		return { voltage: voltage, current: current, power: voltage * current };
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#program, this.#branches, this.#inputs, this.#value, this.#slopes, this.#warm, this.#celsius, this.#own, this.#signs, this.#parts];
+	}
+
+	set privates(values) {
+		[this.#program, this.#branches, this.#inputs, this.#value, this.#slopes, this.#warm, this.#celsius, this.#own, this.#signs, this.#parts] = values;
+	}
+
 
 	/////////// Helpers
 
+	// One addition, unless it is to ground's equation or of ground's voltage.
+	#add(engine, row, column, sign, part) {
+		if (row < 0) return;
+		if (part === Behavioral.#one && column < 0) return;
+		engine.reserve(row, column);
+		this.adds.rows.push(row);
+		this.adds.columns.push(column);
+		this.#signs.push(sign);
+		this.#parts.push(part);
+	}
+
 	#read(engine) {
-		for (let index = 0; index < this.#branches.length; index++) this.#inputs[index] = this.#branches[index] < 0 ? 0 : engine.solution[this.#branches[index]];
+		for (let index = 0; index < this.#branches.length; index++) this.#inputs[index] = index === this.#warm ? this.#celsius : this.#branches[index] < 0 ? 0 : engine.solution[this.#branches[index]];
 	}
 }
 
@@ -2029,6 +2199,9 @@ class Bjt {
 		series: the term of RB, where there is one. term: its first other one, and then in the order of setup.
 	*/
 	static columns = { numbers: ["vbe", "vbc", "cc", "cb", "gpi", "gmu", "gm", "go", "gx", "sign"], wholes: ["collector", "base", "emitter", "outer", "state", "series", "term"] };
+
+	// The first of them, as Diode has it.
+	static limited = 2;
 
 	// SPICE's energy gap of silicon, as Diode's: bjttemp.c writes the same numbers.
 	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
@@ -2444,6 +2617,11 @@ class Bjt {
 		this.bank.cards[this.place] = this.bank.card(kelvin + this.#name, () => this.#card(engine, kelvin));
 	}
 
+	// The model at the temperature that its chip has in the present iteration (Heat.js).
+	heat_to(engine, kelvin) {
+		this.bank.give(this.place, this.#card(engine, kelvin));
+	}
+
 	sweep_accept() {
 		const { vbe, vbc } = this.bank.numbers;
 		this.#swept = [{ vbe: vbe[this.place], vbc: vbc[this.place] }].concat(this.#swept.slice(0, 1));
@@ -2483,6 +2661,15 @@ class Bjt {
 		for (const [place, node, at, conductance] of [["collector resistance", collector, inner[0], rc > 0 ? 1 / rc : 0], ["base resistance", base, inner[1], rb > 0 ? gx : 0], ["emitter resistance", emitter, inner[2], re > 0 ? 1 / re : 0]])
 			if (conductance > 0) sources.push({ cause: "thermal", place: place, from: engine.row(node), to: at, density: Noise.thermal(kelvin, conductance), power: 0 });
 		return sources;
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#sign, this.#own, this.#name, this.#collector, this.#base, this.#emitter, this.#state, this.#swept];
+	}
+
+	set privates(values) {
+		[this.#sign, this.#own, this.#name, this.#collector, this.#base, this.#emitter, this.#state, this.#swept] = values;
 	}
 
 
@@ -2590,6 +2777,9 @@ class Mosfet {
 		term: its first term, and then in the order of setup.
 	*/
 	static columns = { numbers: ["vgs", "vds", "vbs", "threshold", "cd", "cb", "gm", "gds", "gmbs", "gbd", "gbs", "sign"], wholes: ["drain", "gate", "source", "bulk", "state", "charged", "term"] };
+
+	// The first of them, as Diode has it.
+	static limited = 3;
 
 	// SPICE's energy gap of silicon, as Diode's: mos1temp.c writes the same numbers.
 	static #gap = { zero: 1.16, alpha: 7.02e-4, beta: 1108, reference: 1.1150877 };
@@ -3152,6 +3342,11 @@ class Mosfet {
 		this.bank.numbers.threshold[this.place] = card.start;
 	}
 
+	// The model at the temperature that its chip has in the present iteration (Heat.js).
+	heat_to(engine, kelvin) {
+		this.bank.give(this.place, this.#card(engine, kelvin));
+	}
+
 	sweep_accept() {
 		const { vgs, vds, vbs } = this.bank.numbers;
 		this.#swept = [{ vgs: vgs[this.place], vds: vds[this.place], vbs: vbs[this.place] }].concat(this.#swept.slice(0, 1));
@@ -3211,6 +3406,15 @@ class Mosfet {
 		if (rd > 0) sources.push({ cause: "thermal", place: "drain resistance", from: engine.row(this.nodes[0]), to: drain, density: Noise.thermal(kelvin, 1 / rd), power: 0 });
 		if (rs > 0) sources.push({ cause: "thermal", place: "source resistance", from: engine.row(this.nodes[2]), to: source, density: Noise.thermal(kelvin, 1 / rs), power: 0 });
 		return sources;
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#sign, this.#own, this.#name, this.#drain, this.#source, this.#state_gate, this.#swept];
+	}
+
+	set privates(values) {
+		[this.#sign, this.#own, this.#name, this.#drain, this.#source, this.#state_gate, this.#swept] = values;
 	}
 
 

@@ -316,7 +316,7 @@ function tests(lookup) {
 				const file = JSON.parse(JSON.stringify(document));
 				file.probes.push({ id: "P4", kind: "speed", part: "V1" }, { id: "P5", kind: "angle", part: "M7" }, { id: "P6", kind: "torque" }, { id: "P7", kind: "asked_angle", part: "M1" });
 				const read = circuit.read(file);
-				checks.push(same("Read back", JSON.stringify(read.document.probes), JSON.stringify(document.probes)), same("What it says of the rest", read.notes.join(' '), "These probes of a motor's shaft name no motor of the circuit that has what they read, so they were left out: P4 (V1), P5 (M7), P6, P7 (M1)."));
+				checks.push(same("Read back", JSON.stringify(read.document.probes), JSON.stringify(document.probes)), same("What it says of the rest", read.notes.join(' '), "These probes of a motor's shaft or of a chip's temperature name no part of the circuit that has what they read, so they were left out: P4 (V1), P5 (M7), P6, P7 (M1)."));
 
 				// Another part in its place (Editor.replace_part) keeps the probes of its pins, and no shaft.
 				const replaced = JSON.parse(JSON.stringify(document));

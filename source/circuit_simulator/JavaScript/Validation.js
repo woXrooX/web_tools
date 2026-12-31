@@ -12,7 +12,7 @@
 	(Motors.js, Drivers.js) against the numbers of their datasheets that their models are not made from.
 	- solver: the sparse LU (Sparse.js), which the engine solves with, against the dense LU (Matrix.js), the reference:
 	every run of the engine the other tests here make with the trapezoidal rule but the timer's (its latch turns round-off into other steps), and seeded random matrices; and the orderings it rests on.
-	The tests of roadmap phase 8, small signals, spectra, noise, coupled inductors, crystals, transmission lines and Gear integration, are AnalysisTest.js's, with their own tolerances in its header, and those of a chip's transistors (step 9.9) ChipTest.js's.
+	The tests of roadmap phase 8, small signals, spectra, noise, coupled inductors, crystals, transmission lines and Gear integration, are AnalysisTest.js's, with their own tolerances in its header, those of a chip's transistors (step 9.9) ChipTest.js's, and those of parts that warm up HeatTest.js's.
 
 	Tolerances, each stated with its test:
 	- DC closed form and DC reference: 1e-6 of the value plus VNTOL (or ABSTOL). Newton-Raphson converges far beyond RELTOL, so a model or stamp error of a millionth shows here. ngspice prints 12 digits here.
@@ -158,6 +158,7 @@ class Validation {
 		{ id: "dc_7805_load_ngspice", group: "ngspice", title: "7805: load from 0 to 2 A", about: "From 10 V: its load regulation and its supply current, 101 points." },
 		{ id: "dc_7805_limit_ngspice", group: "ngspice", title: "7805: its current limit", about: "From 10 V, its output held from a short circuit up to 4.9 V: 50 points." },
 		{ id: "dc_7805_temperatures_ngspice", group: "ngspice", title: "7805 from 0 to 125 °C", about: "From 10 V into 10 Ω: 26 temperatures." },
+		{ id: "dc_7805_shutdown_ngspice", group: "ngspice", title: "7805 too hot", about: "From 10 V into 10 Ω, from 150 to 151.25 °C, where it switches itself off: 81 temperatures." },
 		{ id: "tran_7805_ngspice", group: "ngspice", title: "7805: ripple and a load step", about: "1 V of 100 Hz ripple on its input and its load stepping from 0.1 A to 1 A, with 1 µF at its output." },
 		{ id: "timer_astable_ngspice", group: "ngspice", gear: "reference", title: "TLC555 as an oscillator", about: "1 kΩ, 10 kΩ and 10 nF from 5 V: its curves, its frequency and its high time against ngspice's, from the times its output and its capacitor cross half the supply." },
 		{ id: "timer_monostable_ngspice", group: "ngspice", title: "TLC555 giving one pulse", about: "10 kΩ and 10 nF from 5 V, triggered by 5 µs: its curves and the length of its pulse against ngspice's." },
@@ -191,7 +192,7 @@ class Validation {
 		{ id: "sparse_matrices", group: "Solver", title: "Sparse LU on random and singular matrices", about: "Seeded random matrices (xorshift32, seed 20261202) of 1 to 30 unknowns, with symmetric and unsymmetric patterns, missing diagonal entries and values over six decades: sparse and dense solutions agree within the bound of round-off, also when new values reuse the pivots. A pivot that becomes too small is chosen again. Singular matrices and circuits are reported." },
 		{ id: "small_pivots", group: "Solver", title: "Small pivots that are real", about: "Two equations whose second pivot is 1e-14, less than PIVTOL, as gains in a circuit make: an operating point's first equations refuse it, and every other solve takes it, with the solution to 12 digits. Two that are one, of which only rounding is left, 1e-29, are refused both ways. With GMIN set to 1 fS, as in a chip's circuits, the first equations take 1e-14 too, and still refuse what rounding leaves, here 4e-16 of 4. Sparse and dense LU." },
 		{ id: "orderings", group: "Solver", title: "Block triangular form and minimum degree", about: "A driven RC ladder splits into three blocks and factors with no fill-in, as does a star of 400 branches from one node; a 20 by 20 grid fills in less than its band; random patterns give block upper triangular forms and orderings that are permutations." }
-	].concat(AnalysisTest.tests, ChipTest.tests);
+	].concat(AnalysisTest.tests, ChipTest.tests, HeatTest.tests);
 
 	/*
 		How a test's runs integrate (Engine.js; roadmap step 8.7): options, the engine's; pace, what its largest step is multiplied by; reference, what follows a reference's name; about, what the test says of it.
@@ -694,6 +695,7 @@ class Validation {
 		dc_7805_load_ngspice: () => this.#sweep_reference("dc_7805_load", this.#netlists.regulator(10, [{ id: "RL", kind: "resistor", nodes: [2, 0], resistance: 1000 }, { id: "I1", kind: "source", type: "current", nodes: [2, 0], waveform: { shape: "dc", value: 0 } }]), 1e-12),
 		dc_7805_limit_ngspice: () => this.#sweep_reference("dc_7805_limit", this.#netlists.regulator(10, [{ id: "VO", kind: "source", type: "voltage", nodes: [2, 0], waveform: { shape: "dc", value: 0 } }]), 1e-12),
 		dc_7805_temperatures_ngspice: () => this.#sweep_reference("dc_7805_temperatures", this.#netlists.regulator(10, [{ id: "RL", kind: "resistor", nodes: [2, 0], resistance: 10 }]), 1e-12),
+		dc_7805_shutdown_ngspice: () => this.#sweep_reference("dc_7805_shutdown", this.#netlists.regulator(10, [{ id: "RL", kind: "resistor", nodes: [2, 0], resistance: 10 }]), 1e-12),
 		tran_7805_ngspice: () => this.#reference_test("tran_7805_ngspice", { "v(2)": (engine) => engine.voltage(2) }),
 		timer_astable_ngspice: () => this.#timer_test("timer_astable_ngspice", { "v(3)": (engine) => engine.voltage(3), "v(5)": (engine) => engine.voltage(5) }),
 		timer_monostable_ngspice: () => this.#timer_test("timer_monostable_ngspice", { "v(2)": (engine) => engine.voltage(2), "v(5)": (engine) => engine.voltage(5) }),
@@ -1755,7 +1757,7 @@ class Validation {
 	static run(id) {
 		const test = this.tests.find((item) => item.id === id);
 		const result = Object.assign({}, test, { passed: false, checks: [], error: null });
-		const runner = this.#runners[id] || AnalysisTest.runners[id] || ChipTest.runners[id];
+		const runner = this.#runners[id] || AnalysisTest.runners[id] || ChipTest.runners[id] || HeatTest.runners[id];
 		try {
 			result.checks = runner();
 			if (test.gear) {

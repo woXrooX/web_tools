@@ -52,7 +52,7 @@ class Narrator {
 
 	/*
 		page: say(kind, words, urgent), Announcer.js's; and functions that give what is there when something is said: sheet(), the open one; breadboard(), whether that is the view in use, both(), whether both show, and focused(), whether a board has the focus; selection(), its ids; rows(), the selected thing's live readings, { label, text, more (whether it is a detail) }; warnings(), its own; place(), where it
-		is; net(net, node), the name of a net and what it has, as at gives it; items(), the status pill's (App.#status_items); name(), the circuit's; trail(), the block that the sheet in use is of, or null; time(), the circuit's time; state(), whether it runs and how fast;
+		is; net(net, node), the name of a net and what it has, as at gives it; items(), the status pill's (App.#status_items); name(), the circuit's; trail(), the block that the sheet in use is of, or null; time(), the circuit's time; state(), whether it runs and how fast; sliding(), whether the slider over the run has the focus;
 		measured(), what the measure tool has pinned; placing(), the part that is being placed; typing(), whether a text of several lines, or a memory, is being typed; waits(), whether a change waits for the circuit to run.
 	*/
 	static start(page) {
@@ -140,10 +140,16 @@ class Narrator {
 		if (fresh) this.#page.say("status", () => this.#news(), urgent);
 	}
 
-	// It runs, or stands, or is back at its start: "run", "pause" or "reset".
+	// Another moment of the run shows (App.look), with the values that the parts had then, which is no change to be told.
+	static revalued() {
+		this.#look();
+	}
+
+	// It runs, or stands, or is back at its start, or another moment of it shows: "run", "pause", "reset" or "look". The slider over the run says itself where it is.
 	static ran(how) {
 		this.#page.say("run", () => {
 			if (how === "run") return "Running, " + this.#page.state() + '.';
+			if (how === "look") return this.#page.sliding() ? '' : "At " + this.#page.time() + ", " + this.#page.state() + '.';
 			return (how === "pause" ? "Paused at " : "Back at ") + this.#page.time() + '.';
 		});
 	}

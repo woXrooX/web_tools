@@ -66,7 +66,7 @@ class Topology {
 	/////////// Variables
 
 	// The kinds of element that join nothing: what only starts a run or watches it, what only turns, and what two inductors share.
-	static apart = ["hold", "timing", "rotor", "field", "mutual", "body"];
+	static apart = ["hold", "timing", "rotor", "field", "heat", "mutual", "body"];
 
 	// Why a net that parts are on may have no DC path all the same, in words, by what those parts are: "inputs" of an ideal op-amp or a controlled source, a MOSFET's "gate", and what the windings of a stepper motor ("apart"), coupled inductors ("coupled") and a transmission line's ends ("line") have to each other, with the part's name. And why one that has a path is not wired yet
 	// (Unwired.js): the "supply" of a chip and the "output" of an ideal op-amp.

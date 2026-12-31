@@ -112,7 +112,7 @@ function tests(lookup) {
 					for (const [, key] of line.matchAll(/\bkey === ['"]([^'"]+)['"]/g)) (/\bcommand\b/.test(line) ? commands : alone).add(key);
 				for (const [, key] of /const tools = \{([^}]*)\}/.exec(handler)[1].matchAll(/(\w): "/g)) alone.add(key);
 				const checks = [check("Asked before any key does its work", guard > 0 && !/\bthis\.(undo|redo|delete_selection)\(|\bApp\./.test(before), guard > 0 ? "yes" : "not asked", "yes")];
-				for (const [words, given, command, wanted] of [["Alone", alone, false, "  / ? b escape h i j l m n p t u v w"], ["With Ctrl or ⌘", commands, true, "c s v y z"]]) {
+				for (const [words, given, command, wanted] of [["Alone", alone, false, "  / ? b escape g h i j l m n p t u v w"], ["With Ctrl or ⌘", commands, true, "c s v y z"]]) {
 					const [goes_on, stops_there] = [[], []];
 					for (const key of given) (keys.covered(key, command) ? goes_on : stops_there).push(key);
 					checks.push(same(words + ", does its work", goes_on.sort().join(' '), wanted));

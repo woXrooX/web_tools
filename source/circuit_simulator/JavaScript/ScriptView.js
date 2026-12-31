@@ -158,7 +158,7 @@ class ScriptView {
 		this.#field.mark_wrong(new Set());
 		const run = { text: text, started: performance.now(), seconds: null, plots: [] };
 		this.#run = run;
-		const ended = ScriptHost.run(text, Circuit.file(this.#page.name(), this.#page.project()), (items) => {
+		const ended = ScriptHost.run(text, Circuit.file(this.#page.name(), this.#page.current()), (items) => {
 			if (this.#run === run) this.#add(items);
 		});
 		this.#tell("Running…");

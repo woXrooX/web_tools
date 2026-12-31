@@ -518,6 +518,15 @@ class Resting {
 			if (this.#of_device.reads[device] === 0) this.#move_on(device, states, history, now);
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#terms, this.#matrix, this.#devices, this.#solution, this.#voltages, this.#size, this.#entries, this.#own, this.#state_starts, this.#loading, this.#restless, this.#timed, this.#row_starts, this.#rows, this.#count, this.#starts, this.#zone_columns, this.#zone_rows, this.#reader_starts, this.#readers, this.#toucher_starts, this.#touchers, this.#touch_starts, this.#touched, this.#additions, this.#outside_starts, this.#outside_of, this.#outside_slots, this.#outside_rows, this.#outside_columns, this.#factors, this.#of_zone, this.#earliest, this.#fresh_count, this.#of_unknown, this.#of_row, this.#of_place, this.#of_device, this.#zones, this.#zone_count, this.#pace, this.#lists, this.#list_of, this.#from, this.#to, this.#runs, this.#crossing, this.#crossings, this.#long, this.#picked, this.#watched, this.#watched_count, this.#going, this.#going_count, this.#rounds, this.#saved];
+	}
+
+	set privates(values) {
+		[this.#terms, this.#matrix, this.#devices, this.#solution, this.#voltages, this.#size, this.#entries, this.#own, this.#state_starts, this.#loading, this.#restless, this.#timed, this.#row_starts, this.#rows, this.#count, this.#starts, this.#zone_columns, this.#zone_rows, this.#reader_starts, this.#readers, this.#toucher_starts, this.#touchers, this.#touch_starts, this.#touched, this.#additions, this.#outside_starts, this.#outside_of, this.#outside_slots, this.#outside_rows, this.#outside_columns, this.#factors, this.#of_zone, this.#earliest, this.#fresh_count, this.#of_unknown, this.#of_row, this.#of_place, this.#of_device, this.#zones, this.#zone_count, this.#pace, this.#lists, this.#list_of, this.#from, this.#to, this.#runs, this.#crossing, this.#crossings, this.#long, this.#picked, this.#watched, this.#watched_count, this.#going, this.#going_count, this.#rounds, this.#saved] = values;
+	}
+
 
 	/////////// Helpers
 

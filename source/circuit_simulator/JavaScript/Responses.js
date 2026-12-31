@@ -154,7 +154,7 @@ class Responses {
 		if (unread) return { problem: unread };
 		const { elements } = compiled.netlist;
 		for (const [index, { terms }] of probes.entries())
-			if (!SmallSignal.linear(elements, terms)) notes.push(traces[index].label + " has no frequency response: only voltages, currents and speeds follow a small signal.");
+			if (!SmallSignal.linear(elements, terms)) notes.push(traces[index].label + " has no frequency response: only voltages, currents, speeds and temperatures follow a small signal.");
 		const frequencies = SmallSignal.frequencies(frequency.from, frequency.to, frequency.points, frequency.scale);
 		if (at !== null) Analyses.place(frequencies, at);
 		for (const trace of traces) Object.assign(trace, { reads: trace.unit, unit: "decibel", scale: "decibel", lower: { unit: "degree", scale: "degree" } });

@@ -3,10 +3,10 @@
 
 	parse(text, options) reads an expression into a tree of plain data, so that it can go to the worker with a netlist:
 	{ op: "number", value }, { op: "name", name } (a parameter), { op: "voltage", nodes: [name, name or null] },
-	{ op: "current", element }, { op: "time" }, { op: "unary", kind, a }, { op: "binary", kind, a, b },
+	{ op: "current", element }, { op: "time" }, { op: "temperature" }, { op: "unary", kind, a }, { op: "binary", kind, a, b },
 	{ op: "if", test, yes, no }, { op: "call", name, items }. Names keep the case they were written in.
 	bind(tree, scope) replaces names by numbers and V() and I() by inputs, and returns { tree, inputs }: each
-	{ op: "input", index }, and inputs, each { node } or { element }. scope: { parameter(name), node(name), element(name) },
+	{ op: "input", index }, and inputs, each { node }, { element } or, for temper, { temperature: true }. scope: { parameter(name), node(name), element(name) },
 	each giving a number, a node or an id, or null for a name it does not know, which is an error.
 	evaluate(tree, inputs, time) gives { value, slopes } at the inputs' present values: slopes, the exact partial
 	derivative by every input, or null where the value depends on none. They come from the rules of differentiation
@@ -15,7 +15,8 @@
 	number(text) reads a SPICE number, with its scale factor.
 
 	What it reads: numbers with SPICE's scale factors, + - * / **, ^ (a power, as in ngspice), < <= > >= == !=,
-	&& || ! (and PSpice's & and |), a ? b : c, V(a), V(a, b), I(element), time, pi, and the functions below. Case does not matter.
+	&& || ! (and PSpice's & and |), a ? b : c, V(a), V(a, b), I(element), time, temper, pi, and the functions below. Case does not matter.
+	temper is the temperature in °C, as in ngspice: the circuit's, or that of the part which the expression belongs to where it has its own.
 	log is the natural logarithm, as in ngspice, PSpice and LTspice. A power of a negative number is real only for a
 	whole exponent, else it has no value; ngspice gives a number there too, so the two differ.
 	Comparisons give 1 or 0. Where a function has a corner (abs, min, max, limit, uramp, if), the slope is that of the
@@ -114,6 +115,7 @@ class Expression {
 				if (found === null || found === undefined) throw new Error("I(" + part.element + ") reads no current it can find.");
 				return input({ element: found });
 			}
+			if (part.op === "temperature") return input({ temperature: true });
 			if (part.op === "unary") return { op: "unary", kind: part.kind, a: walk(part.a) };
 			if (part.op === "binary") return { op: "binary", kind: part.kind, a: walk(part.a), b: walk(part.b) };
 			if (part.op === "if") return { op: "if", test: walk(part.test), yes: walk(part.yes), no: walk(part.no) };
@@ -162,7 +164,7 @@ class Expression {
 	static constant(tree, scope) {
 		if (this.uses_time(tree)) throw new Error("time has no value in a parameter.");
 		const bound = this.bind(tree, scope);
-		if (bound.inputs.length) throw new Error("A parameter cannot depend on a voltage or a current.");
+		if (bound.inputs.length) throw new Error("A parameter cannot depend on a voltage, a current or the temperature.");
 		const value = this.evaluate(bound.tree, [], 0).value;
 		if (!Number.isFinite(value)) throw new Error("It has no finite value.");
 		return value;
@@ -317,6 +319,7 @@ class Expression {
 		const name = token.text.toLowerCase();
 		if (!this.#is(state, '(')) {
 			if (name === "time") return { op: "time" };
+			if (name === "temper") return { op: "temperature" };
 			if (name === "pi") return { op: "number", value: Math.PI };
 			return { op: "name", name: token.text };
 		}

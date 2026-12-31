@@ -12,7 +12,7 @@
 	beside: whether the run left something out at that time point (the options rest and bypass), so that this is another solve than its own, of everything. time, step, order and method: the time point's, its step null at the start. size: how many unknowns the circuit has. whole: whether every equation of it is noted, as they are for up to most_unknowns. options: the solver's tolerances, { reltol, vntol, abstol, gmin }.
 	unknowns: those that the noted equations are of, [{ row, kind, node, owner, name, value }], as Engine.unknown describes each, value at the solution.
 	elements: the noted ones, [{ id, kind, reading }], in the netlist's order, each with what it measures at the solution. asked: the places in it of those that the plan asks for.
-	solves: each one's { shunt, factor, ok, count, iterations }: the conductance from every node to ground and the part of its sources that it was solved with, whether it found a solution, how many iterations it took, and those, or null where there were too many to keep.
+	solves: each one's { shunt, factor, warming, ok, count, iterations }: the conductance from every node to ground and the part of its sources that it was solved with, for how long its parts warmed up in it, in seconds (Engine.#warm_up), Infinity for all the way and null where they stayed as they were, whether it found a solution, how many iterations it took, and those, or null where there were too many to keep.
 	An iteration: { at, elements, cells, rhs, moved }: at, the values of unknowns that its equations are taken at. elements: for each noted one { working, held, open, entries, sources }: working, its own numbers; held, whether it kept its voltage from moving as
 	far as the solve before had it; open, whether its current was not yet what that solve took it for; entries, [[row, column, value], ...] and sources, [[row, value], ...], what it adds to the matrix and to the right-hand side.
 	cells and rhs: for a whole circuit, its matrix, row after row, and the right-hand side; else null. moved: { of, by, allowed }, the unknown that moved furthest for what it may, in the solve that followed, as Engine.unknown describes it; null for the last one, which is not solved again.
@@ -92,9 +92,9 @@ class SolveNotes {
 		if (node !== null) this.#row = engine.row(node);
 	}
 
-	// A solve begins, with a conductance from every node to ground (Engine's gmin stepping), and with its sources at a part of their values.
-	begin(engine, shunt) {
-		this.#solves.push({ shunt: shunt, factor: engine.source_factor, ok: false, count: 0, iterations: [] });
+	// A solve begins, with a conductance from every node to ground (Engine's gmin stepping), and with its sources at a part of their values. warming: for how long its parts warm up in it, or null.
+	begin(engine, shunt, warming) {
+		this.#solves.push({ shunt: shunt, factor: engine.source_factor, warming: warming, ok: false, count: 0, iterations: [] });
 	}
 
 	// It ended, with a solution or without.

@@ -137,11 +137,12 @@ class ExportView {
 	// ---- a link ----
 
 	static async #show_link(body) {
-		const { make, button, name, project } = this.#page;
+		const { make, button, name } = this.#page;
+		const project = this.#page.current();
 		body.append(make('p', { class: "about" }, ["The whole circuit is in the link itself, as it is now, and whoever opens it gets a copy of their own. No server keeps it: a browser sends nothing of what is after the # in an address."]));
 		let hash = null;
 		try {
-			hash = await Links.hash(name(), project());
+			hash = await Links.hash(name(), project);
 		}
 		catch (error) {
 			body.append(make('p', { class: "field_error", role: "alert" }, [error.message]));
@@ -161,7 +162,7 @@ class ExportView {
 		if (address.length >= Links.long) body.append(make('p', { class: "about" }, [address.length.toLocaleString("en-US") + " letters: some programs cut a link this long. A link that was cut says so when it is opened; then send the file that Save makes."]));
 		if (location.protocol === "file:" || ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) body.append(make('p', { class: "about" }, ["This page is open from a file or a server on this device, so its links open on this device only. Open the tool from its web address to make one for others."]));
 		const see = make('a', { class: "button", href: Links.address(location.href, hash, true), target: "_blank", rel: "noopener" }, ["See it"]);
-		const frame = this.#text_to_copy("The code for another page", Links.frame(location.href, hash, name(), Boolean(project().probes.length || project().sweep)), "Copy the code", [see]);
+		const frame = this.#text_to_copy("The code for another page", Links.frame(location.href, hash, name(), Boolean(project.probes.length || project.sweep)), "Copy the code", [see]);
 		body.append(make("h3", {}, ["In another page"]), make('p', { class: "about" }, ["This HTML shows the circuit in a page of yours: running, to look at and to operate, not to change."]), frame.field, frame.row);
 	}
 
@@ -293,7 +294,7 @@ class ExportView {
 	}
 
 	static #netlist() {
-		const project = this.#page.project();
+		const project = this.#page.current();
 		const options = { title: this.#page.name() };
 		if (this.#analysis === "op") options.setup = "op";
 		else if (this.#analysis === "time") options.setup = Runs.initial(project, Circuit.compile(project));

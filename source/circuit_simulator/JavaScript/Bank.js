@@ -73,6 +73,12 @@ class Bank {
 		if (this.#tangents !== null) this.#tangents[this.#tangents.length / this.count * place] = NaN;
 	}
 
+	// A card of its own for one device, whose temperature changes from iteration to iteration (Heat.js).
+	give(place, card) {
+		this.cards[place] = card;
+		this.forget(place);
+	}
+
 	// Every array that a load writes into, for a solve beside a run (Engine.retrace).
 	get written() {
 		const arrays = Object.values(this.numbers).concat(Object.values(this.wholes));
@@ -108,5 +114,14 @@ class Bank {
 			this.#made.set(key, card);
 		}
 		return card;
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#made, this.#tangents];
+	}
+
+	set privates(values) {
+		[this.#made, this.#tangents] = values;
 	}
 }

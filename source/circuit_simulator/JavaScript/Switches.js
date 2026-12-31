@@ -829,6 +829,15 @@ class Switches {
 		return signal < this.#end && this.#of_node.due[signal] <= time ? [this.#of_node.next_lo[signal], this.#of_node.next_hi[signal]] : [this.#of_node.lo[signal], this.#of_node.hi[signal]];
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#given, this.#supplies, this.#tell, this.#first, this.#end, this.#top, this.#levels, this.#of_node, this.#alarm, this.#joules, this.#counted, this.#of_edge, this.#pairs, this.#edges_from, this.#edges, this.#moves_from, this.#moves, this.#solution, this.#bottom, this.#ceiling, this.#share_felt, this.#gate_time, this.#times, this.#touched, this.#seeds, this.#later, this.#now, this.#settling, this.#round, this.#rounds, this.#group, this.#solved, this.#list, this.#count, this.#railed, this.#certain, this.#exact, this.#reached, this.#sharp, this.#least, this.#most, this.#of_place, this.#ways_of, this.#stood, this.#changes, this.#said, this.#pushed_from, this.#apart, this.#diodes, this.#unknown, this.#vague, this.#equations, this.#answer, this.#links, this.#pushes, this.#between];
+	}
+
+	set privates(values) {
+		[this.#given, this.#supplies, this.#tell, this.#first, this.#end, this.#top, this.#levels, this.#of_node, this.#alarm, this.#joules, this.#counted, this.#of_edge, this.#pairs, this.#edges_from, this.#edges, this.#moves_from, this.#moves, this.#solution, this.#bottom, this.#ceiling, this.#share_felt, this.#gate_time, this.#times, this.#touched, this.#seeds, this.#later, this.#now, this.#settling, this.#round, this.#rounds, this.#group, this.#solved, this.#list, this.#count, this.#railed, this.#certain, this.#exact, this.#reached, this.#sharp, this.#least, this.#most, this.#of_place, this.#ways_of, this.#stood, this.#changes, this.#said, this.#pushed_from, this.#apart, this.#diodes, this.#unknown, this.#vague, this.#equations, this.#answer, this.#links, this.#pushes, this.#between] = values;
+	}
+
 
 	/////////// Helpers
 

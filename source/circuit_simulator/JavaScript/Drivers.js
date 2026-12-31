@@ -59,11 +59,14 @@ class DriverInput {
 	high = false;
 	// The half-bridges it moves (HalfBridge.link).
 	bridges = [];
+	// What it adds to the equations (HalfBridge.layout).
+	adds = null;
 
 	#element = null;
 	#resolution = 0;
 	// When the step just solved passes the level at which it changes over.
 	#passed = 0;
+	// What the last iteration stamped.
 	#last = null;
 
 
@@ -80,7 +83,7 @@ class DriverInput {
 	}
 
 	setup(engine) {
-		HalfBridge.reserve(engine, this.nodes);
+		this.adds = HalfBridge.layout(engine, this.nodes);
 	}
 
 	load(engine) {
@@ -98,10 +101,15 @@ class DriverInput {
 		const taken = input.leak.current / input.leak.voltage;
 		const quiet = this.#element.role === "data" ? this.bridges[0].quiet(engine, "logic", supply) : { current: 0, by_supply: 0 };
 		if (engine.notes !== null) engine.notes.tell({ state: this.high ? "high" : "low", role: this.#element.role, low: input.low, high: input.high, voltage: pin, supply: supply, current: taken * pin - given.current, taken: given.current + quiet.current });
-		this.#last = HalfBridge.stamp(engine, this.nodes, pin, supply, [
+		this.#last = HalfBridge.stamp(engine, this.adds, pin, supply, [
 			{ current: taken * pin - given.current, by_pin: taken - given.by_pin, by_supply: -given.by_supply },
 			{ current: given.current + quiet.current, by_pin: given.by_pin, by_supply: given.by_supply + quiet.by_supply }
 		], this.#last);
+	}
+
+	// How much each of its additions is (Engine.added).
+	added() {
+		return this.adds.values;
 	}
 
 	// The start of a run (Engine.operating_point): low, before the circuit has a voltage.
@@ -149,6 +157,15 @@ class DriverInput {
 		return HalfBridge.measured(engine, this.nodes, this.#last);
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element, this.#resolution, this.#passed, this.#last];
+	}
+
+	set privates(values) {
+		[this.#element, this.#resolution, this.#passed, this.#last] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -180,6 +197,9 @@ class HalfBridge {
 
 	// Where the two transistors' inner voltages are, as parts of the supply's, while it is high, low or off.
 	static #ends = { high: { upper: 1, lower: 1 }, low: { upper: 0, lower: 0 }, off: { upper: 0, lower: 1 } };
+
+	// What fill works out, kept here so that an iteration makes no array for it.
+	static #numbers = new Float64Array(8);
 
 
 	/////////// APIs
@@ -215,10 +235,40 @@ class HalfBridge {
 
 	// ---- what a device of three nodes shares: a pin, a supply and the ground that both currents leave by ----
 
-	static reserve(engine, [pin, supply, ground]) {
+	/*
+		What it adds to the equations, in the order in which it does (Engine.stamp_all): { rows, columns, values, parts, signs }, one number each for every addition, column -1 for a right-hand side, and values what fill puts there. A current goes into the
+		equation of its own node, and out of the ground's: signs, 1 or -1. parts: which of fill's numbers an addition has.
+	*/
+	static layout(engine, [pin, supply, ground]) {
 		engine.reserve_conductance(pin, supply);
 		engine.reserve_conductance(pin, ground);
 		engine.reserve_conductance(supply, ground);
+		const [first, second, zero] = [engine.row(pin), engine.row(supply), engine.row(ground)];
+		const adds = { rows: [], columns: [], values: null, parts: [], signs: [] };
+		for (const [flow, own] of [first, second].entries())
+			for (const [row, sign] of [[own, 1], [zero, -1]])
+				for (const [part, column] of [first, second, zero, -1].entries()) {
+					if (row < 0 || (column < 0 && part < 3)) continue;
+					adds.rows.push(row);
+					adds.columns.push(column);
+					adds.parts.push(4 * flow + part);
+					adds.signs.push(sign);
+				}
+		adds.values = new Float64Array(adds.rows.length);
+		return adds;
+	}
+
+	// The numbers of a layout, from the currents into the pin and into the supply, flows: [{ current, by_pin, by_supply }], by their tangents at the two voltages from the ground.
+	static fill({ values, parts, signs }, flows, pin, supply) {
+		const numbers = this.#numbers;
+		for (let index = 0; index < 2; index++) {
+			const { current, by_pin, by_supply } = flows[index];
+			numbers[4 * index] = by_pin;
+			numbers[4 * index + 1] = by_supply;
+			numbers[4 * index + 2] = -by_pin - by_supply;
+			numbers[4 * index + 3] = by_pin * pin + by_supply * supply - current;
+		}
+		for (let at = 0; at < values.length; at++) values[at] = signs[at] * numbers[parts[at]];
 	}
 
 	// The pin's and the supply's voltage from its ground.
@@ -228,30 +278,18 @@ class HalfBridge {
 	}
 
 	/*
-		Stamps the currents into its pin and into its supply, flows: [{ current, by_pin, by_supply }], by their tangents at the two
-		voltages from its ground. last: what this returned for the last iteration, or null: a current has converged when it
+		Stamps the currents into its pin and into its supply (fill) at the places that its layout, adds, has for them. last: what this returned for the last iteration, or null: a current has converged when it
 		is what its tangent there gave.
 	*/
-	static stamp(engine, nodes, pin, supply, flows, last) {
+	static stamp(engine, adds, pin, supply, flows, last) {
 		const { reltol, abstol } = engine.options;
-		const first = engine.row(nodes[0]);
-		const second = engine.row(nodes[1]);
-		const ground = engine.row(nodes[2]);
 		for (let index = 0; index < 2; index++) {
-			const { current, by_pin, by_supply } = flows[index];
+			const { current } = flows[index];
 			const predicted = last ? this.#along(last.flows[index], pin - last.pin, supply - last.supply) : 0;
 			if (!last || Math.abs(predicted - current) > reltol * Math.max(Math.abs(predicted), Math.abs(current)) + abstol) engine.unconverged = true;
-			const row = index === 0 ? first : second;
-			const known = by_pin * pin + by_supply * supply - current;
-			engine.stamp(row, first, by_pin);
-			engine.stamp(row, second, by_supply);
-			engine.stamp(row, ground, -by_pin - by_supply);
-			engine.stamp_rhs(row, known);
-			engine.stamp(ground, first, -by_pin);
-			engine.stamp(ground, second, -by_supply);
-			engine.stamp(ground, ground, by_pin + by_supply);
-			engine.stamp_rhs(ground, -known);
 		}
+		this.fill(adds, flows, pin, supply);
+		engine.stamp_all(adds);
 		return { pin: pin, supply: supply, flows: flows };
 	}
 
@@ -289,6 +327,11 @@ class HalfBridge {
 		return { current: total - saturation, conductance: total > 0 ? 1 / (resistance + emission / total) : 0 };
 	}
 
+	// A way's current at a voltage, by its tangent.
+	static #carried({ voltage, current, conductance }, at) {
+		return current + conductance * (at - voltage);
+	}
+
 	// Where a ramp is at a time.
 	static #place({ from, to, since, until }, time) {
 		return time >= until ? to : from + (to - from) * Math.max(0, time - since) / (until - since);
@@ -301,6 +344,12 @@ class HalfBridge {
 
 	id = '';
 	nodes = null;
+	// What it adds to the equations (layout).
+	adds = null;
+	// Whether the last iteration held a way back on its way to the voltage over it (#approach).
+	held = false;
+	// Whether its ways are at another temperature than when it was loaded last (heat_to).
+	#warmed = false;
 
 	#element = null;
 	#data = null;
@@ -320,9 +369,10 @@ class HalfBridge {
 	// Where the two inner voltages are, as parts of the supply's: ramps, { from, to, since, until }.
 	#upper = null;
 	#lower = null;
+	// What the last iteration stamped.
 	#last = null;
 	// What the last iteration left, while the last time point is solved once more (back, forth).
-	#held = null;
+	#aside = null;
 
 
 	/////////// APIs
@@ -335,7 +385,7 @@ class HalfBridge {
 	}
 
 	setup(engine) {
-		HalfBridge.reserve(engine, this.nodes);
+		this.adds = HalfBridge.layout(engine, this.nodes);
 		this.temperature_update(engine);
 	}
 
@@ -350,17 +400,21 @@ class HalfBridge {
 	}
 
 	temperature_update(engine) {
-		const { output, measured } = this.#element.driver;
-		const at = Physics.kelvin(measured);
-		const kelvin = typeof this.#element.temperature === "number" ? this.#element.temperature : engine.temperature;
-		this.#ways = {};
-		for (const [name, values] of [["source", output.source], ["sink", output.sink], ["over", output.clamp], ["under", output.clamp]])
-			this.#ways[name] = HalfBridge.way(values, at, kelvin);
+		this.#ways = this.#ways_at(typeof this.#element.temperature === "number" ? this.#element.temperature : engine.temperature);
 		this.#rest();
 	}
 
+	// The temperature that the chip has in the present iteration (Heat.js): each way keeps the voltage where its tangent was taken, with the current and the slope there now.
+	heat_to(engine, kelvin) {
+		for (const [name, way] of Object.entries(this.#ways_at(kelvin))) {
+			const { voltage } = this.#ways[name];
+			Object.assign(this.#ways[name], way, HalfBridge.#through(way, voltage));
+		}
+		this.#warmed = true;
+	}
+
 	/*
-		Before the first iteration of a time point: each way as the last accepted one left it (#tangent). At DC, where the
+		Before the first iteration of a time point: each way as the last accepted one left it (#approach). At DC, where the
 		present solution is all there is, load finds its way from there.
 	*/
 	sync(engine) {
@@ -371,29 +425,25 @@ class HalfBridge {
 
 	load(engine) {
 		const [pin, supply] = HalfBridge.voltages(engine, this.nodes);
-		const { upper, lower } = this.#places(engine);
-		const gmin = engine.options.gmin;
-		const rail = Math.max(0, supply);
-		const follows = supply > 0 ? 1 : 0;
-		// Each way's current and its slope: the two transistors, as far as they are taken up, and the two diodes, with SPICE's GMIN across them.
-		const taken_up = Math.min(1, upper / HalfBridge.#fade);
-		const held_down = Math.min(1, (1 - lower) / HalfBridge.#fade);
-		const source = this.#tangent(engine, this.#ways.source, upper * rail - pin);
-		const sink = this.#tangent(engine, this.#ways.sink, pin - lower * rail);
-		const over = this.#tangent(engine, this.#ways.over, pin - supply);
-		const under = this.#tangent(engine, this.#ways.under, -pin);
+		this.held = false;
+		const { source, sink, over, under } = this.#across(engine, pin, supply);
+		this.#approach(engine, this.#ways.source, source);
+		this.#approach(engine, this.#ways.sink, sink);
+		this.#approach(engine, this.#ways.over, over);
+		this.#approach(engine, this.#ways.under, under);
 		this.#first = false;
 		if (engine.mode !== "tran") this.#keep();
-		const [given, given_slope] = [taken_up * source.current, taken_up * source.conductance];
-		const [taken, taken_slope] = [held_down * sink.current, held_down * sink.conductance];
-		const [out, out_slope] = [over.current + gmin * (pin - supply), over.conductance + gmin];
-		const [back, back_slope] = [under.current - gmin * pin, under.conductance + gmin];
-		const quiet = this.quiet(engine, "load", supply);
-		if (engine.notes !== null) engine.notes.tell({ state: this.#state, asked: this.#asked, upper: upper, lower: lower, voltage: pin, supply: supply, source: given, sink: taken, over: out, under: back, quiet: quiet.current, current: taken + out - given - back });
-		this.#last = HalfBridge.stamp(engine, this.nodes, pin, supply, [
-			{ current: taken + out - given - back, by_pin: taken_slope + out_slope + given_slope + back_slope, by_supply: -follows * (taken_slope * lower + given_slope * upper) - out_slope },
-			{ current: given - out + quiet.current, by_pin: -given_slope - out_slope, by_supply: follows * given_slope * upper + out_slope + quiet.by_supply }
-		], this.#last);
+		this.#last = HalfBridge.stamp(engine, this.adds, pin, supply, this.#flows(engine, pin, supply, engine.notes), this.#last);
+		this.#warmed = false;
+	}
+
+	// How much each of its additions is (Engine.added): as load had it, or by its ways' tangents at the temperature that they have had since.
+	added(engine) {
+		if (this.#warmed) {
+			const [pin, supply] = HalfBridge.voltages(engine, this.nodes);
+			HalfBridge.fill(this.adds, this.#flows(engine, pin, supply, null), pin, supply);
+		}
+		return this.adds.values;
 	}
 
 	/*
@@ -442,12 +492,12 @@ class HalfBridge {
 
 	// While the last time point is solved once more (Engine.retrace), its ways carry what they did where that one began; then all is as it was.
 	back() {
-		this.#held = this.#last;
+		this.#aside = this.#last;
 		for (const way of Object.values(this.#ways)) [way.kept, way.earlier] = [way.earlier, way.kept];
 	}
 
 	forth() {
-		this.#last = this.#held;
+		this.#last = this.#aside;
 		for (const way of Object.values(this.#ways)) {
 			[way.kept, way.earlier] = [way.earlier, way.kept];
 			Object.assign(way, way.kept);
@@ -480,16 +530,63 @@ class HalfBridge {
 		return HalfBridge.measured(engine, this.nodes, this.#last);
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#warmed, this.#element, this.#data, this.#enable, this.#ways, this.#first, this.#asked, this.#state, this.#changes, this.#upper, this.#lower, this.#last, this.#aside];
+	}
+
+	set privates(values) {
+		[this.#warmed, this.#element, this.#data, this.#enable, this.#ways, this.#first, this.#asked, this.#state, this.#changes, this.#upper, this.#lower, this.#last, this.#aside] = values;
+	}
+
 
 	/////////// Helpers
 
+	// Its ways (way) at a temperature, by their names.
+	#ways_at(kelvin) {
+		const { output, measured } = this.#element.driver;
+		const at = Physics.kelvin(measured);
+		const ways = {};
+		for (const [name, values] of [["source", output.source], ["sink", output.sink], ["over", output.clamp], ["under", output.clamp]]) ways[name] = HalfBridge.way(values, at, kelvin);
+		return ways;
+	}
+
+	// The voltage across each of its ways, from the pin's and the supply's.
+	#across(engine, pin, supply) {
+		const { upper, lower } = this.#places(engine);
+		const rail = Math.max(0, supply);
+		return { source: upper * rail - pin, sink: pin - lower * rail, over: pin - supply, under: -pin };
+	}
+
+	// The currents into its pin and into its supply, with their slopes, by its ways' tangents as they are. notes: who is told of them, or null.
+	#flows(engine, pin, supply, notes) {
+		const { upper, lower } = this.#places(engine);
+		const gmin = engine.options.gmin;
+		const follows = supply > 0 ? 1 : 0;
+		// Each way's current and its slope: the two transistors, as far as they are taken up, and the two diodes, with SPICE's GMIN across them.
+		const taken_up = Math.min(1, upper / HalfBridge.#fade);
+		const held_down = Math.min(1, (1 - lower) / HalfBridge.#fade);
+		const { source, sink, over, under } = this.#ways;
+		const across = this.#across(engine, pin, supply);
+		const [given, given_slope] = [taken_up * HalfBridge.#carried(source, across.source), taken_up * source.conductance];
+		const [taken, taken_slope] = [held_down * HalfBridge.#carried(sink, across.sink), held_down * sink.conductance];
+		const [out, out_slope] = [HalfBridge.#carried(over, across.over) + gmin * (pin - supply), over.conductance + gmin];
+		const [back, back_slope] = [HalfBridge.#carried(under, across.under) - gmin * pin, under.conductance + gmin];
+		const quiet = this.quiet(engine, "load", supply);
+		if (notes !== null) notes.tell({ state: this.#state, asked: this.#asked, upper: upper, lower: lower, voltage: pin, supply: supply, source: given, sink: taken, over: out, under: back, quiet: quiet.current, current: taken + out - given - back });
+		return [
+			{ current: taken + out - given - back, by_pin: taken_slope + out_slope + given_slope + back_slope, by_supply: -follows * (taken_slope * lower + given_slope * upper) - out_slope },
+			{ current: given - out + quiet.current, by_pin: -given_slope - out_slope, by_supply: follows * given_slope * upper + out_slope + quiet.by_supply }
+		];
+	}
+
 	/*
-		The tangent of a way's current at the voltage that a solution puts over it, as { current, conductance }, the current there. A
+		Takes the tangent of a way's current at the voltage that a solution puts over it. A
 		junction's current is an exponential, on which Newton's method climbs or comes down no more than n V_T an iteration. So far from
 		the last tangent it is taken not at that voltage but where the way carries the current which the last one gave it there, and
 		another iteration follows. A time point's first iteration has each way carry what it did: so an output that follows a ramp moves with it.
 	*/
-	#tangent(engine, way, voltage) {
+	#approach(engine, way, voltage) {
 		const change = voltage - way.voltage;
 		let at = voltage;
 		if (this.#first) at = way.voltage;
@@ -497,10 +594,10 @@ class HalfBridge {
 			const { reltol, vntol } = engine.options;
 			const current = way.current + way.conductance * change;
 			at = current > 0 ? way.emission * Math.log1p(current / way.saturation) + way.resistance * current : Math.min(0, voltage);
-			if (Math.abs(at - voltage) > reltol * Math.abs(voltage) + vntol) engine.limited = true;
+			if (Math.abs(at - voltage) > reltol * Math.abs(voltage) + vntol) this.held = true;
 		}
+		if (this.held) engine.limited = true;
 		if (at !== way.voltage) Object.assign(way, HalfBridge.#through(way, at), { voltage: at });
-		return { current: way.current + way.conductance * (voltage - at), conductance: way.conductance };
 	}
 
 	// The ways as the last iteration left them are those of an accepted time point, or of a DC solution. earlier: those of the one before.

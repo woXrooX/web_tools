@@ -13,6 +13,8 @@
 	A limit that leaves its part's model (roadmap step 8.5; leaves in Parts.limits), as the flux at which a transformer's core saturates, damages nothing. The part goes on as its model says
 	too, but from then on a real one would not do the same, and the interface says so until the circuit starts again, or the part is another (left). It tells the first way in which it did,
 	and beside it what tells of the run and not of the part (roadmap step 9.9; beside in Parts.limits), as the step by which it went over a moment without a solution.
+
+	While an earlier moment of the run shows (App.js, look), only what was so by then is told (show). Where the run goes on from there in another way, what came later has not happened (cut).
 */
 class Damage {
 	/////////////////////////// Static
@@ -22,13 +24,15 @@ class Damage {
 	static note = "What a damaged part does is not modeled: it goes on as its model says.";
 	static left_title = "Past where its model holds";
 
-	// The damaged parts: Map(id -> { identity, text, time }), text why, one sentence, time when, in circuit time, or null for one that was so from the start.
+	// The damaged parts: Map(id -> { identity, text, time, since }), text why, one sentence, time when, in circuit time, or null for one that was so from the start; since: when in the present run, or null for one that was so before it.
 	static #parts = new Map();
 	// What was passed while the circuit was paused at its operating point, in the same shape.
 	static #waiting = new Map();
 	// The parts that have left their models since the circuit started, in the same shape; and what is told beside that.
 	static #left = new Map();
 	static #beside = new Map();
+	// Up to which circuit time of the present run they are told.
+	static #until = Infinity;
 
 
 	/////////// APIs
@@ -49,7 +53,7 @@ class Damage {
 			const part = compiled.whole.simulated.get(id);
 			const limit = part ? Parts.limits(part)[index] : null;
 			if (!limit) continue;
-			const entry = { identity: this.#identity(part), text: Parts.damage_text(limit, value, steady), time: steady ? null : time };
+			const entry = { identity: this.#identity(part), text: Parts.damage_text(limit, value, steady), time: steady ? null : time, since: steady ? null : time };
 			if (limit.leaves) {
 				const told = limit.beside ? this.#beside : this.#left;
 				if (told.has(id)) continue;
@@ -82,6 +86,22 @@ class Damage {
 		this.#waiting = new Map();
 		this.#left = new Map();
 		this.#beside = new Map();
+		this.#until = Infinity;
+		for (const entry of this.#parts.values()) entry.since = null;
+	}
+
+	// Tells what was so up to a circuit time of the run, or for Infinity all of it. Whether that is something else than before.
+	static show(time) {
+		const before = this.ids().length + this.left().length;
+		this.#until = time;
+		return this.ids().length + this.left().length !== before;
+	}
+
+	// The run goes on from a circuit time in another way: what came later has not happened.
+	static cut(time) {
+		for (const list of [this.#parts, this.#left, this.#beside])
+			for (const [id, { since }] of Array.from(list))
+				if (since !== null && since > time) list.delete(id);
 	}
 
 	// After an edit: drops the parts that are gone or are another part now (see the header). Whether there were any: their ratings are then to be watched again.
@@ -104,12 +124,19 @@ class Damage {
 	}
 
 	static has(id) {
-		return this.#parts.has(id);
+		return this.text(id) !== null;
+	}
+
+	// When in the present run a part was damaged, or, with left, left its model; null for one that did not, or was so from the start.
+	static since(id, left = false) {
+		for (const list of left ? [this.#left, this.#beside] : [this.#parts])
+			if (list.has(id)) return list.get(id).since;
+		return null;
 	}
 
 	// The damaged parts' ids, in the order they were damaged.
 	static ids() {
-		return Array.from(this.#parts.keys());
+		return this.#ids([this.#parts]);
 	}
 
 	// Why a part is damaged, and when: "Its power averaged 2 W over 5 s, past its absolute maximum of 1.56 W (…). That was at t = 5.01 s." null for one that is not.
@@ -119,22 +146,34 @@ class Damage {
 
 	// The parts that have left their models, in the order they did.
 	static left() {
-		return Array.from(new Set([...this.#left.keys(), ...this.#beside.keys()]));
+		return this.#ids([this.#left, this.#beside]);
 	}
 
 	// How one did, and when; null for one that has not.
 	static left_text(id) {
 		const texts = [];
-		for (const list of [this.#left, this.#beside])
-			if (list.has(id)) texts.push(this.#told(list.get(id)));
+		for (const list of [this.#left, this.#beside]) {
+			const text = this.#told(list.get(id));
+			if (text) texts.push(text);
+		}
 		return texts.join(' ') || null;
 	}
 
 
 	/////////// Helpers
 
+	// The ids in these lists that are told, each once.
+	static #ids(lists) {
+		const ids = new Set();
+		for (const list of lists)
+			for (const [id, entry] of list)
+				if (this.#told(entry)) ids.add(id);
+		return Array.from(ids);
+	}
+
+	// What is told of a part, or null where nothing is, or not at the moment that shows.
 	static #told(entry) {
-		if (!entry) return null;
+		if (!entry || (entry.since !== null && entry.since > this.#until)) return null;
 		return entry.text + (entry.time === null ? '' : " That was at t = " + Units.readout(entry.time, "second", 4) + '.');
 	}
 

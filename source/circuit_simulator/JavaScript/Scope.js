@@ -10,7 +10,8 @@
 
 	The view. Time runs across. Live, the view ends at the present, window long (5 times the rate) until zoomed, or
 	with a trigger it sits around the trigger (below); panned, it holds still where it was put, and Live brings it
-	back. Values run up, and each trace has its own scale, its range, which autoscale fits each frame to what the
+	back. While an earlier moment of the run shows (App.js, look), a live view goes there, with a line at that moment and a quarter of
+	the view after it, and the trigger waits. Values run up, and each trace has its own scale, its range, which autoscale fits each frame to what the
 	trace shows (Waveform.nice_range), so volts, amperes and watts share one plot; a trace that varies by no more than
 	the solver resolves (flat, by its tolerance: the run's reltol, vntol and abstol, which App sets) shows as a flat
 	line, never its noise blown up, and has no level to measure. Traces that name one scale (scale) have one range: a
@@ -18,6 +19,7 @@
 	Zooming or panning the values moves every trace's range alike and turns autoscale off; Autoscale turns it on again.
 	The axis and the grid are the picked trace's (picked in the list of traces beside the plot), in its colour, and so
 	are the measurements and the trigger.
+	The times under the plot are a slider: a press there shows the circuit as it was at that moment, and a drag each one on its way (RewindView.js).
 	Input: a drag pans, in time or in values, whichever way it goes first; two fingers pinch and pan; the
 	wheel zooms time about the pointer (Shift: the values), and a sideways wheel pans it; a double click or tap, or 0,
 	returns to Live and autoscale. With the plot focused, the arrows pan, + and − zoom time, and Shift with ↑ and ↓
@@ -54,6 +56,8 @@ class Scope {
 	// The time the view shows while Live and not zoomed: App sets it to 5 times the rate.
 	static window = 5e-3;
 	static now = 0;
+	// The circuit time that shows, where that is an earlier moment of the run (App.js), or null at the present.
+	static shown = null;
 	// The accepted time points, and each probe's values at them: Map(probe id -> values, null where it read nothing).
 	static times = [];
 	static values = new Map();
@@ -107,7 +111,7 @@ class Scope {
 		this.context = canvas.getContext("2d");
 		const style = getComputedStyle(document.documentElement);
 		this.colors = ["--ink", "--syntax_string", "--syntax_number", "--syntax_literal"].map((name) => style.getPropertyValue(name).trim());
-		for (const id of ["scope_plot", "scope_window", "scope_live", "scope_auto", "scope_cursors", "scope_trigger_button", "scope_export_button", "scope_trigger", "scope_export", "scope_level", "scope_level_label", "scope_level_mid", "scope_arm", "scope_trigger_status", "scope_cursor_a", "scope_cursor_b", "scope_legend", "scope_readout", "scope_measurements"]) this.#elements[id.replace("scope_", '')] = document.getElementById(id);
+		for (const id of ["scope_plot", "scope_window", "scope_live", "scope_auto", "scope_cursors", "scope_trigger_button", "scope_export_button", "scope_trigger", "scope_export", "scope_level", "scope_level_label", "scope_level_mid", "scope_arm", "scope_trigger_status", "scope_cursor_a", "scope_cursor_b", "scope_times", "scope_legend", "scope_readout", "scope_measurements"]) this.#elements[id.replace("scope_", '')] = document.getElementById(id);
 		this.#bind();
 		this.resize();
 	}
@@ -130,6 +134,19 @@ class Scope {
 		this.trigger.armed = 0;
 		this.#search = { key: '', to: -Infinity, last: null };
 		this.follow = true;
+	}
+
+	// The run goes on from a circuit time in another way (App.js): what came from there on goes.
+	static cut(time) {
+		const count = Waveform.index_at(this.times, time);
+		this.times.length = count;
+		for (const list of this.values.values()) list.length = count;
+		this.now = time;
+		const { trigger } = this;
+		if (trigger.held !== null && trigger.held > time) trigger.held = null;
+		trigger.armed = Math.min(trigger.armed, time);
+		this.#search = { key: '', to: -Infinity, last: null };
+		this.#measured.at = 0;
 	}
 
 	// One sample per probe at a circuit time: values is Map(probe id -> what it read, or null).
@@ -256,6 +273,10 @@ class Scope {
 	static #time_view() {
 		const span = this.#span();
 		if (!this.follow) return { start: this.end - span, end: this.end, at: null, state: "held" };
+		if (this.shown !== null) {
+			const end = Math.min(this.now, this.shown + span / 4);
+			return { start: end - span, end: end, at: null, state: this.times.length && this.times[0] <= this.shown ? "past" : "gone" };
+		}
 		const live = { start: this.now - span, end: this.now, at: null, state: "rolling" };
 		const trigger = this.trigger;
 		if (trigger.mode === "off" || this.picked === null || trigger.level === null) return live;
@@ -395,6 +416,11 @@ class Scope {
 			for (const [x, y] of this.#trace_dots(this.trace(trace.id), view, plot, x_of, y_of)) items.push({ kind: "dot", x: x, y: y, color: trace.color });
 		}
 
+		// The moment that shows, where it is an earlier one.
+		if (this.shown !== null && this.shown >= view.start && this.shown <= view.end) {
+			const x = Math.round(x_of(this.shown)) + 0.5;
+			items.push({ kind: "line", points: [[x, plot.top], [x, plot.bottom]], color: token("--ink"), width: 1.5, dash: null, clip: false });
+		}
 		// The trigger: its level across, in the picked trace's colour, and a mark where it triggered.
 		const trigger = this.trigger;
 		if (picked && trigger.mode !== "off" && trigger.level !== null) {
@@ -595,7 +621,7 @@ class Scope {
 		const press = (element, on) => {
 			if (element.getAttribute("aria-pressed") !== String(on)) element.setAttribute("aria-pressed", String(on));
 		};
-		const states = { held: "held", rolling: "live", triggered: "triggered", free: "live, no trigger", waiting: "live, waiting for a trigger", armed: "live, armed" };
+		const states = { held: "held", rolling: "live", triggered: "triggered", free: "live, no trigger", waiting: "live, waiting for a trigger", armed: "live, armed", past: "in the past", gone: "farther back than what is kept here" };
 		const state = this.follow ? states[view.state] : "held";
 		LiveText.set(elements.window, Units.format(span, "second", 3) + " of circuit time, " + state + " · the solver's points, joined by straight lines");
 		press(elements.live, this.follow);
@@ -917,6 +943,11 @@ class Scope {
 		plot.addEventListener("wheel", (event) => this.#wheel(event), { passive: false });
 		plot.addEventListener("dblclick", () => this.reset_view());
 		plot.addEventListener("keydown", (event) => this.#plot_key(event));
+		RewindView.ruler(elements.times, () => {
+			this.#hold();
+			this.#changed();
+			return Object.assign(this.#time_view(), this.#plot(this.width, this.height));
+		});
 		for (const [element, key] of [[elements.cursor_a, 'a'], [elements.cursor_b, 'b']]) {
 			element.addEventListener("pointerdown", (event) => {
 				event.stopPropagation();

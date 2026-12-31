@@ -318,7 +318,7 @@ class Spice {
 		for (const element of result.elements) {
 			for (let index = 0; index < element.nodes.length; index++) element.nodes[index] = placed(element.nodes[index]);
 			for (const input of element.program ? element.program.inputs : [])
-				if (input.element === undefined) input.node = placed(input.node);
+				if (input.node !== undefined) input.node = placed(input.node);
 		}
 		return result;
 	}
@@ -363,7 +363,7 @@ class Spice {
 			const copy = Object.assign({}, element, { nodes: nodes });
 			if (element.program) {
 				const inputs = [];
-				for (const input of element.program.inputs) inputs.push(input.element === undefined ? { node: number(input.node) } : input);
+				for (const input of element.program.inputs) inputs.push(input.node === undefined ? input : { node: number(input.node) });
 				copy.program = { tree: element.program.tree, inputs: inputs };
 			}
 			result.push(copy);
@@ -1060,7 +1060,10 @@ class Spice {
 		this.#push(context, { id: id, kind: "bjt", nodes: [context.node(words[1]), context.node(words[2]), context.node(words[3])], model: this.#larger(model, values) }, temperature);
 	}
 
-	// A transistor's model with an area, as bjttemp.c applies one: that many of the transistor side by side, as m of them are. What the card leaves out, SPICE's defaults give, saturation current among them.
+	/*
+		A transistor's model with an area, as bjttemp.c applies one: that many of the transistor side by side, as m of them are. What the card leaves out, SPICE's defaults give, saturation current among them. ngspice-47 multiplies the
+		base-collector junction's by the area twice; SPICE3 does so once, and so do ten transistors side by side.
+	*/
 	static #larger(model, { area = 1, m = 1 }) {
 		const count = area * m;
 		if (count === 1 && m === 1) return model;

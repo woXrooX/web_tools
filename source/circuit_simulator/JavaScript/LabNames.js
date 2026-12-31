@@ -2,15 +2,15 @@
 	circuit_simulator: what a signal's name in a script means (roadmap step 9.2), without the DOM: a name becomes a probe, as the page has them (Circuit.js, probes), so a script reads what a probe there would. Tests/scripts.js tests it.
 
 	A name alone is a net's, "OUT": its voltage from ground, or, on a net of logic, its value; else a probe's of the circuit, "P1"; else a pin's of a part, "Q1.Base" or "R1.2", for a net without a name. Inside a block the instance comes before it,
-	"X1.OUT". With brackets around it, as in SPICE: V(OUT), a voltage, and V(OUT, IN), from one net to another; I(R1), the current into a part at its first pin, and I(Q1, Collector) at another; P(R1), the power that a part takes up; and
-	speed(M1), torque(M1), angle(M1) and asked_angle(M1), of a motor's shaft.
+	"X1.OUT". With brackets around it, as in SPICE: V(OUT), a voltage, and V(OUT, IN), from one net to another; I(R1), the current into a part at its first pin, and I(Q1, Collector) at another; P(R1), the power that a part takes up;
+	speed(M1), torque(M1), angle(M1) and asked_angle(M1), of a motor's shaft; and temperature(Q1), of a chip that warms up from its own power, in °C.
 */
 class LabNames {
 	/////////////////////////// Static
 
 	/////////// Variables
 
-	static #call = /^(v|i|p|speed|torque|angle|asked_angle)\s*\((.+)\)$/i;
+	static #call = /^(v|i|p|speed|torque|angle|asked_angle|temperature)\s*\((.+)\)$/i;
 
 
 	/////////// APIs
@@ -43,7 +43,7 @@ class LabNames {
 		if (!found || Parts.types[found.part.type].marker) throw new Error("There is no part “" + inside + "” to read in " + text + '.');
 		const { path, part } = found;
 		const wanted = kind === 'p' ? "power" : kind;
-		if (wanted !== "power" && !Parts.has_probed(part.type, wanted)) throw new Error(inside + " has no " + wanted.replace('_', ' ') + ": a motor has.");
+		if (wanted !== "power" && !Parts.has_probed(part.type, wanted)) throw new Error(inside + " has no " + wanted.replace('_', ' ') + (wanted === "temperature" ? " of its own: " + Parts.heated_names() + " have, where the setting heat is on." : ": a motor has."));
 		return this.#placed({ kind: wanted, part: part.id }, path);
 	}
 

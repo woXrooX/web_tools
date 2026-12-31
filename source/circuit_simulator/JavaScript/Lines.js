@@ -17,7 +17,7 @@
 	plus VNTOL, all of which is known in advance. Where everything on its way is straight, the step may be longer than the delay: what arrives then left during the step itself, on the straight line from the step's start to its
 	end, which is unknown and part of the equations. So a short line in a slow circuit costs steps only after an edge, until its reflections have died out. (SPICE2 holds every step under half of the shortest delay.)
 	At DC what arrives is what leaves now, so v1 = v2 and i1 = −i2: two wires without resistance (traload.c, whose factor 1 − GMIN is left out).
-	For a small signal the delay turns its phase and nothing else: what arrives is e^(−s delay) times what leaves (traacld.c; Engine.stamp_delayed).
+	For a small signal the delay turns its phase and nothing else: what arrives is e^(−s delay) times what leaves (traacld.c; Engine.stamp_response).
 
 	Netlist element: { id, kind: "line", nodes: [a, b, c, d], impedance, delay }. One end is from a to b, the other from c to d; impedance is Z0, in ohms, and delay in seconds, both more than 0.
 	Only the difference between the two wires of an end is carried over: b and d are not joined, so each end needs a ground of its own, or a path to the other (Topology.js).
@@ -108,9 +108,7 @@ class Line {
 			engine.stamp(branch, to, -1);
 			engine.stamp(branch, branch, -impedance);
 			if (engine.mode === "ac") {
-				engine.stamp_delayed(branch, other_from, -1, this.delay);
-				engine.stamp_delayed(branch, other_to, 1, this.delay);
-				engine.stamp_delayed(branch, other, -impedance, this.delay);
+				for (const [column, value] of [[other_from, -1], [other_to, 1], [other, -impedance]]) engine.stamp_response(branch, column, (omega) => [value * Math.cos(omega * this.delay), -value * Math.sin(omega * this.delay)]);
 				continue;
 			}
 			// The part of what arrives that leaves the other end at this very time point: all of it at DC, and in a step longer than the delay as far as it left after the step's start.
@@ -203,6 +201,15 @@ class Line {
 		const current = engine.solution[this.branch];
 		const second = engine.solution[this.far_branch];
 		return { voltage: voltage, current: current, second: second, currents: [current, -current, second, -second], power: voltage * current + (engine.voltage(c) - engine.voltage(d)) * second };
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#rows, this.#times, this.#left, this.#broken, this.#first, this.#arrivals, this.#largest, this.#held];
+	}
+
+	set privates(values) {
+		[this.#rows, this.#times, this.#left, this.#broken, this.#first, this.#arrivals, this.#largest, this.#held] = values;
 	}
 
 

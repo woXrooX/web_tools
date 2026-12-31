@@ -124,7 +124,7 @@ class Densities {
 		if (unread) return { problem: unread };
 		const { elements } = compiled.netlist;
 		for (const [index, { terms }] of probes.entries())
-			if (!SmallSignal.linear(elements, terms)) notes.push(traces[index].label + " has no noise here: only voltages, currents and speeds follow a small signal.");
+			if (!SmallSignal.linear(elements, terms)) notes.push(traces[index].label + " has no noise here: only voltages, currents, speeds and temperatures follow a small signal.");
 		const frequencies = SmallSignal.frequencies(frequency.from, frequency.to, frequency.points, frequency.scale);
 		if (at !== null) Analyses.place(frequencies, at);
 		const driven = source ? source.type === "current" ? "ampere" : "volt" : null;

@@ -1,9 +1,10 @@
 /*
-	circuit_simulator: the debugger (roadmap step 7.5), in the bottom place. At the left its steps, by clock, by microstep and by instruction, and the breakpoints; in the middle what the registers, the flags, the buses and a
+	circuit_simulator: the debugger (roadmap step 7.5), in the bottom place. At the left its steps, by clock, by microstep and by instruction, on and back, and the breakpoints; in the middle what the registers, the flags, the buses and a
 	memory have now; at the right what happened so far, an instruction or a clock a row, or what each kind of instruction takes. What a circuit has, Debugger.js finds, and what happened, Trace.js reads. App.js gives this file
 	what it needs of the page (start), and tells it when the circuit changed (refresh), when something happened in the memory (take) and when a frame passed (frame).
 
 	What shows as now is on the wires at the present time. So after a stop at an edge of the clock it is what that edge is about to take, and the last row of the trace is the same clock. What the clock before it changed stands out.
+	Where the page shows an earlier moment of the run (App.look), it is what was on them then, and the row of the clock that came next is marked. A press on any row goes there.
 */
 class DebuggerView {
 	/////////////////////////// Static
@@ -17,6 +18,10 @@ class DebuggerView {
 	static #shows = "instructions";
 	static #base = "hex";
 	static #more = 0;
+	// The first of the rows that show, by its place among all of them, their elements, and the one that is marked, or null.
+	static #from = 0;
+	static #lines = [];
+	static #marked = null;
 	// The memory that shows, by its key, or null for the program's or else the first.
 	static #memory = null;
 	// The breakpoint that is being changed (Debugger.id), or null.
@@ -36,15 +41,15 @@ class DebuggerView {
 	static #every = 250;
 	// How many words of a memory are in a row, how many rows show of one that has more, and how long the mark of a written word shows.
 	static #columns = 8;
-	static #lines = 16;
-	static #marked = 0.8;
+	static #high = 16;
+	static #fades = 0.8;
 	// The register that only says where the memory is read: an instruction's row leaves it out.
 	static #address = "MAR";
 
 	static #steps = [
-		{ goal: "clock", label: "Clock", title: "One clock, and all that follows from it (N)" },
-		{ goal: "microstep", label: "Microstep", title: "On to the next step of the microcode (U)" },
-		{ goal: "instruction", label: "Instruction", title: "On to the next instruction (I)" }
+		{ goal: "clock", label: "Clock", on: "One clock, and all that follows from it (N)", back: "Back to the end of the clock before" },
+		{ goal: "microstep", label: "Microstep", on: "On to the next step of the microcode (U)", back: "Back to where the last step of the microcode ended" },
+		{ goal: "instruction", label: "Instruction", on: "On to the next instruction (I)", back: "Back to where the last instruction ended" }
 	];
 	static #tables = [
 		{ key: "instructions", label: "Instructions", title: "An instruction in each row, with what it left behind" },
@@ -96,7 +101,7 @@ class DebuggerView {
 	static take({ written }, run) {
 		if (run !== this.#run) this.#fresh.clear();
 		this.#run = run;
-		for (const word of written) this.#fresh.set(word, this.#marked);
+		for (const word of written) this.#fresh.set(word, this.#fades);
 	}
 
 	static frame(elapsed) {
@@ -116,19 +121,26 @@ class DebuggerView {
 		const page = this.#page;
 		const { make, button, info } = page;
 
-		const steps = make("div", { class: "row", role: "group", "aria-label": "Steps" }, []);
-		const buttons = new Map();
-		for (const { goal, label, title } of this.#steps) {
-			const step = button(label, () => page.step(goal), title);
-			buttons.set(goal, step);
-			steps.append(step);
+		const steps = [];
+		const buttons = [];
+		for (const [way, name] of [["on", "On"], ["back", "Back"]]) {
+			const row = make("div", { class: "row debugger_steps", role: "group", "aria-label": "Steps " + way }, [make("span", { "aria-hidden": "true" }, [name])]);
+			for (const step of this.#steps) {
+				const { goal, label } = step;
+				const press = way === "on" ? () => page.step(goal) : goal === "clock" ? () => page.look_by(-1) : () => page.look({ goal: goal });
+				const element = button(label, press, step[way]);
+				buttons.push({ element: element, goal: goal, back: way === "back" });
+				row.append(element);
+			}
+			steps.push(row);
 		}
-		const stepping = info({ key: "debugger.steps", label: "these steps", text: "Clock runs one clock and all that follows from it. Microstep goes on to the next step of the microcode, and Instruction to the next instruction: each stops as the clock's edge comes, before anything has followed from it. So what shows as now is what that edge is about to take, and what is on the bus there is what a register is about to get. Where each step of the microcode takes one clock, as in the reference computer, Clock and Microstep come to the same. A breakpoint on the way stops a step as well. For Microstep and Instruction the circuit needs a step counter, a net named STEP that is 0 as an instruction begins." });
+		const stepping = info({ key: "debugger.steps", label: "these steps", text: "Clock runs one clock and all that follows from it. Microstep goes on to the next step of the microcode, and Instruction to the next instruction: each stops as the clock's edge comes, before anything has followed from it. So what shows as now is what that edge is about to take, and what is on the bus there is what a register is about to get. Where each step of the microcode takes one clock, as in the reference computer, Clock and Microstep come to the same. A breakpoint on the way stops a step as well. Back goes to the last place before what shows at which the same step on would have ended: the circuit is as it was there, and all that came after is still there to go to. For Microstep and Instruction the circuit needs a step counter, a net named STEP that is 0 as an instruction begins." });
 		// Why it stands is said where it happens (App.#take_debug), so this is no live region.
 		const status = make('p', { class: "sweep_status debugger_state" }, []);
 
-		const about = info({ key: "debugger.breakpoints", label: "breakpoints", text: "A condition in the names of this circuit: its net labels, and the pins of its blocks, as BUS, PC or MEMORY.nWE. BUS == 0x2A is a value; PC == 4 & STEP == 0 is the instruction at address 4, as it begins; CARRY alone is true while it is 1; BUS[7..4] are some of its bits. BUS is unknown and BUS is not driven find a bus that two outputs or none hold; what asks for its value is not true meanwhile. PC changes and MEMORY[14] is written stop each time that it happens. A run stops when its condition becomes true, not while it stays so. It is looked at as each edge of the clock comes, since that is when registers take what is at their inputs, or at any moment, for what comes and goes between two edges." });
+		const about = info({ key: "debugger.breakpoints", label: "breakpoints", text: "A condition in the names of this circuit: its net labels, and the pins of its blocks, as BUS, PC or MEMORY.nWE. BUS == 0x2A is a value; PC == 4 & STEP == 0 is the instruction at address 4, as it begins; CARRY alone is true while it is 1; BUS[7..4] are some of its bits. BUS is unknown and BUS is not driven find a bus that two outputs or none hold; what asks for its value is not true meanwhile. PC changes and MEMORY[14] is written stop each time that it happens. A run stops when its condition becomes true, not while it stays so. It is looked at as each edge of the clock comes, since that is when registers take what is at their inputs, or at any moment, for what comes and goes between two edges. Back to the last stop finds the last time before what shows at which one of them would have stopped the run, also one that was only just added." });
 		const list = make("div", { class: "breakpoints" }, []);
+		const again = button("Back to the last stop", () => page.look({ goal: "breakpoint" }), "To the last time before this at which one of them would have stopped the run");
 		const examples = make("select", { "aria-label": "Breakpoints to begin with" }, []);
 		examples.addEventListener("change", () => this.#begin(examples));
 		const text = make("input", { type: "text", "aria-label": "Condition", placeholder: "PC == 4 & STEP == 0", spellcheck: "false", autocomplete: "off", autocapitalize: "off", maxlength: Debugger.text_limit, enterkeyhint: "done" }, []);
@@ -143,8 +155,8 @@ class DebuggerView {
 		});
 		const when = make("select", { "aria-label": "When it is looked at" }, [make("option", { value: '' }, ["At the clock's edges"]), make("option", { value: "always" }, ["At any moment"])]);
 		const put = button("Add", () => this.#put());
-		const points = make("div", { class: "debugger_part debugger_points" }, [make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Breakpoints"]), about.button]), about.box, list, examples, make("div", { class: "debugger_field" }, [text, problem]), make("div", { class: "row debugger_line" }, [when, put])]);
-		const setup = make("div", { class: "sweep_setup debugger_setup" }, [make("div", { class: "debugger_part" }, [make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Step"]), stepping.button]), stepping.box, steps, status]), points]);
+		const points = make("div", { class: "debugger_part debugger_points" }, [make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Breakpoints"]), about.button]), about.box, list, make("div", { class: "row debugger_line" }, [again]), examples, make("div", { class: "debugger_field" }, [text, problem]), make("div", { class: "row debugger_line" }, [when, put])]);
+		const setup = make("div", { class: "sweep_setup debugger_setup" }, [make("div", { class: "debugger_part" }, [make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Step"]), stepping.button]), stepping.box, ...steps, status]), points]);
 
 		const base = make("select", { "aria-label": "Numbers" }, []);
 		for (const { value, label } of Buses.bases) base.append(make("option", { value: value }, [label]));
@@ -169,8 +181,9 @@ class DebuggerView {
 			this.refresh();
 		});
 		const words = make("div", { class: "debugger_memory" }, []);
+		const title = make("h3", { class: "section_title" }, ["Now"]);
 		const now = make("div", { class: "sweep_setup debugger_now" }, [
-			make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Now"]), base]), values,
+			make("div", { class: "section_head" }, [title, base]), values,
 			make("div", { class: "section_head" }, [make("h3", { class: "section_title" }, ["Memory"]), memories]), words,
 			make("div", { class: "row debugger_line" }, [watch, button("Watch", () => this.#watch())]), names, unwatched
 		]);
@@ -189,12 +202,17 @@ class DebuggerView {
 		}
 		const counted = make('p', { class: "sweep_status" }, []);
 		const save = button("Save CSV", () => this.#save(), "The whole table as a file");
-		const read = info({ key: "debugger.trace", label: "the trace", text: "Every clock is noted as its edge comes, so a row has what that edge took: the step, the control signals that were on, read from their wires, what the bus had and from whom, and what the registers held until then. What it changed is in the next row and stands out there. An instruction begins where the step counter is 0; its word is what the bus had as the instruction register took it, its text the program's line where that word is still the program's, and what stands after it is what it left behind. At rest says how long after an edge of its clocks everything had settled, at most. Totals has each kind of instruction with the mean of its clocks and of its energy, and where that energy is from. The last " + Trace.limit.toLocaleString("en-US") + " clocks are kept. A change of the circuit begins it anew; new values and breakpoints do not." });
+		const read = info({ key: "debugger.trace", label: "the trace", text: "Every clock is noted as its edge comes, so a row has what that edge took: the step, the control signals that were on, read from their wires, what the bus had and from whom, and what the registers held until then. What it changed is in the next row and stands out there. An instruction begins where the step counter is 0; its word is what the bus had as the instruction register took it, its text the program's line where that word is still the program's, and what stands after it is what it left behind. At rest says how long after an edge of its clocks everything had settled, at most. Totals has each kind of instruction with the mean of its clocks and of its energy, and where that energy is from. The last " + Trace.limit.toLocaleString("en-US") + " clocks are kept. A press on a row goes back to where its first edge comes. A change of the circuit begins the trace anew; new values and breakpoints do not." });
 		const table = make("div", { class: "test_rows trace_table", tabindex: '0', role: "region", "aria-label": "What happened so far" }, []);
+		table.addEventListener("click", (event) => {
+			const row = event.target.closest("[data-clock]");
+			// What was selected there is for the clipboard.
+			if (row && window.getSelection().isCollapsed) page.look({ clock: Number(row.dataset.clock) - 1 });
+		});
 		const main = make("div", { class: "test_main" }, [make("div", { class: "test_bar" }, [tables, counted, save, read.button, read.box]), table]);
 
 		const box = make("div", { class: "sweep_box computer_box debugger_box" }, [setup, now, main]);
-		this.#elements = { box: box, points: points, now: now, main: main, buttons: buttons, status: status, list: list, examples: examples, text: text, problem: problem, when: when, put: put, values: values, base: base, names: names, watch: watch, unwatched: unwatched, memories: memories, words: words, picks: picks, counted: counted, save: save, table: table };
+		this.#elements = { box: box, points: points, now: now, main: main, buttons: buttons, status: status, list: list, again: again, examples: examples, title: title, text: text, problem: problem, when: when, put: put, values: values, base: base, names: names, watch: watch, unwatched: unwatched, memories: memories, words: words, picks: picks, counted: counted, save: save, table: table };
 	}
 
 	// All of it, as far as it changed.
@@ -214,9 +232,17 @@ class DebuggerView {
 
 	// Where the circuit stands, and which steps there are.
 	static #show_state() {
-		const { buttons, status } = this.#elements;
+		const { buttons, again, title, status } = this.#elements;
 		const { look, clock, stopped, running } = this.#page.debug();
-		for (const [goal, button] of buttons) button.disabled = !clock || (goal !== "clock" && !look.step);
+		const { debug = {} } = this.#page.project().settings;
+		const past = this.#page.past();
+		const begun = past !== null && past.now > past.first.now;
+		for (const { element, goal, back } of buttons) element.disabled = !clock || (goal !== "clock" && !look.step) || (back && !begun);
+		let stops = false;
+		for (const { off } of debug.breakpoints || []) stops = stops || !off;
+		again.disabled = !stops || !begun;
+		again.parentElement.hidden = !(debug.breakpoints || []).length;
+		LiveText.set(title, past && past.back ? "Then" : "Now");
 		const said = this.#state();
 		if (status.textContent !== said) status.textContent = said;
 		status.classList.toggle("stopped", Boolean(stopped) && !running);
@@ -230,6 +256,8 @@ class DebuggerView {
 		if (stopped) return stopped.words;
 		if (!clock) return "No clock is counted here. Name its net CLK, or pick one in the time's settings. Without one, breakpoints work at any moment.";
 		const { count } = simulation.clock;
+		const { back, last } = this.#page.past();
+		if (back) return "In the past, " + (count ? "after clock " + count + " of " + last.count : "before the first clock") + '.';
 		return count ? "Paused after clock " + count + '.' : "Before the first clock.";
 	}
 
@@ -409,8 +437,8 @@ class DebuggerView {
 			for (const { short } of look.signals) offered.add(short);
 			for (const name of Array.from(offered).sort()) names.append(make("option", { value: name }, []));
 		}
-		// The clock that the present values came of: the last one, or, as the next one's edge comes, the one before that.
-		const last = trace && trace.length && simulation ? trace.length - (trace.clock(trace.length - 1).time === simulation.now ? 2 : 1) : -1;
+		// The clock that the present values came of: the last that was counted.
+		const last = trace && simulation && simulation.clock ? trace.place_of(simulation.clock.count) : -1;
 		let bus = 0;
 		for (const one of this.#rows) {
 			const text = simulation ? Buses.format(Circuit.bit_values(one.signal.bits, simulation), this.#base) : '–';
@@ -499,13 +527,13 @@ class DebuggerView {
 		const [reading = -1] = live ? live.reading : [];
 		const whole = Math.ceil(memory.words / this.#columns);
 		let first = 0;
-		if (whole > this.#lines) {
+		if (whole > this.#high) {
 			const [written = -1] = Array.from(this.#fresh.keys()).slice(-1);
 			const about = reading >= 0 ? reading : written;
 			const kept = JSON.parse(this.#window || "[]");
-			first = kept[0] === memory.key ? Math.min(kept[1], whole - this.#lines) : 0;
+			first = kept[0] === memory.key ? Math.min(kept[1], whole - this.#high) : 0;
 			const line = Math.floor(about / this.#columns);
-			if (about >= 0 && (line < first || line >= first + this.#lines)) first = Math.max(0, Math.min(whole - this.#lines, line - Math.floor(this.#lines / 2)));
+			if (about >= 0 && (line < first || line >= first + this.#high)) first = Math.max(0, Math.min(whole - this.#high, line - Math.floor(this.#high / 2)));
 		}
 		const listed = [];
 		for (const { key, name, words: count, width } of look.memories) listed.push([key, name + ", " + Memories.size_text({ words: count, width: width })]);
@@ -518,7 +546,7 @@ class DebuggerView {
 			memories.value = memory.key;
 			const body = make("tbody", {}, []);
 			const digits = Memories.address_digits(memory.words);
-			for (let line = first; line < Math.min(whole, first + this.#lines); line++) {
+			for (let line = first; line < Math.min(whole, first + this.#high); line++) {
 				const row = make("tr", {}, [make("th", { scope: "row" }, [Memories.hex(line * this.#columns, digits)])]);
 				for (let word = line * this.#columns; word < Math.min(memory.words, (line + 1) * this.#columns); word++) {
 					const element = make("td", {}, []);
@@ -542,52 +570,104 @@ class DebuggerView {
 
 	static #show_trace(trace, running) {
 		const { picks, counted, save, table } = this.#elements;
-		const { look, stopped } = this.#page.debug();
-		const print = JSON.stringify([trace ? trace.length + trace.dropped : -1, this.#shows, this.#base, this.#more, Boolean(stopped) && !running, look.step !== null]);
-		if (print === this.#drawn.trace) return;
-		// While it goes on, only so often.
-		if (running && this.#drawn.trace !== null && performance.now() - this.#drawn.at < this.#every) return;
-		this.#drawn.trace = print;
-		this.#drawn.at = performance.now();
+		const { look } = this.#page.debug();
 		// Without a step counter there are only clocks.
 		const shows = look.step ? this.#shows : "clocks";
+		const total = trace ? (shows === "instructions" ? trace.instructions.length : shows === "clocks" ? trace.length : trace.kinds.size) : 0;
+		const current = this.#current(trace, shows);
+		const [from, to] = this.#range(total, current);
+		const print = JSON.stringify([trace ? trace.length + trace.dropped : -1, this.#shows, this.#base, this.#more, from, look.step !== null]);
+		// While it goes on, only so often.
+		if (print === this.#drawn.trace || (running && this.#drawn.trace !== null && performance.now() - this.#drawn.at < this.#every)) {
+			this.#mark(current);
+			return;
+		}
+		this.#drawn.trace = print;
+		this.#drawn.at = performance.now();
+		this.#from = from;
+		this.#lines = [];
+		this.#marked = null;
 		for (const [key, pick] of picks) {
 			pick.classList.toggle("on", key === shows);
 			pick.setAttribute("aria-pressed", String(key === shows));
 			pick.disabled = !look.step && key !== "clocks";
 		}
-		const total = trace ? (shows === "instructions" ? trace.instructions.length : shows === "clocks" ? trace.length : trace.kinds.size) : 0;
 		counted.textContent = !trace || !trace.length ? "Nothing has happened yet." : this.#counted(trace, look);
 		save.disabled = !total;
 		const ended = table.scrollTop + table.clientHeight >= table.scrollHeight - 4;
 		const [left, top, high] = [table.scrollLeft, table.scrollTop, table.scrollHeight];
 		table.replaceChildren();
 		if (!total) return;
-		const from = Math.max(0, total - this.#most - this.#more);
 		const { make, button } = this.#page;
-		if (from > 0) {
-			const more = button("Earlier", () => {
+		const more = (label, rows, title) => {
+			const press = button(label, () => {
 				this.#more += this.#most;
-				this.#drawn.trace = null;
+				this.#from = Math.max(0, this.#from - rows);
 				this.#show();
-			}, "Show more of what happened before");
-			more.classList.add("trace_more");
-			table.append(more);
-		}
-		const { head, rows, notes = [] } = this.#table(trace, look, shows, from, total);
+			}, title);
+			press.classList.add("trace_more");
+			table.append(press);
+		};
+		if (from > 0) more("Earlier", this.#most, "Show more of what happened before");
+		const { head, rows, notes = [] } = this.#table(trace, look, shows, from, to);
 		const cells = make("tr", {}, []);
 		for (const { text, words } of head) cells.append(make("th", { scope: "col", class: words ? "words" : '' }, [text]));
 		const body = make("tbody", {}, []);
-		for (const { list, current } of rows) {
-			const row = make("tr", current ? { class: "current" } : {}, []);
+		for (const { list, clock = null } of rows) {
+			const row = make("tr", clock === null ? {} : { "data-clock": String(clock) }, []);
 			for (const [index, { text, changed = false }] of list.entries()) row.append(make("td", { class: (head[index].words ? "words" : '') + (changed ? " changed" : '') }, [text]));
+			// Tab goes past the rows, as the slider over the run goes to any clock too (RewindView.js). A screen reader finds the button where it reads the row.
+			if (clock !== null) row.firstChild.replaceChildren(make("button", { type: "button", tabindex: "-1", title: "Go back there" }, [list[0].text]));
 			body.append(row);
+			this.#lines.push(row);
 		}
 		table.append(make("table", {}, [make("thead", {}, [cells]), body]));
+		if (to < total) more("Later", 0, "Show more of what happened after");
 		for (const note of notes) table.append(make("p", { class: "trace_note" }, [note]));
 		// It stays with what comes last, or, once somebody scrolled up, where it is, also as earlier rows come in above. The totals have no last one.
 		table.scrollLeft = left;
 		table.scrollTop = shows === "totals" ? top : ended ? table.scrollHeight : top + (this.#more ? table.scrollHeight - high : 0);
+		this.#mark(current);
+	}
+
+	// The row of the clock that comes next, as what shows as now is what its edge is about to take: its place among all, or -1. An instruction that is not over yet has it already.
+	static #current(trace, shows) {
+		const { simulation } = this.#page.debug();
+		if (!trace || !simulation || !simulation.clock || shows === "totals") return -1;
+		const { count } = simulation.clock;
+		const last = trace.place_of(count);
+		const place = last < 0 ? trace.place_of(count + 1) : last + 1;
+		if (shows === "clocks") return place < trace.length ? place : -1;
+		for (let index = trace.instructions.length - 1; place >= 0 && index >= 0; index--) {
+			const { first, last: after } = trace.instructions[index];
+			if (first <= place) return after === null || place < after ? index : -1;
+		}
+		return -1;
+	}
+
+	// Which rows show, [from, to]: the last ones; or, where the marked one came before these, those about it, which stay until it is none of them. total: how many there are.
+	static #range(total, current) {
+		const size = this.#most + this.#more;
+		let from = total - size;
+		if (current >= 0 && current < from) from = current >= this.#from && current < this.#from + size ? this.#from : current - Math.floor(size / 2);
+		from = Math.max(0, from);
+		return [from, Math.min(total, from + size)];
+	}
+
+	// Marks a row, by its place. Of the past it is brought in sight.
+	static #mark(current) {
+		const { table } = this.#elements;
+		const row = this.#lines[current - this.#from] || null;
+		if (row === this.#marked) return;
+		if (this.#marked) this.#marked.classList.remove("current");
+		this.#marked = row;
+		if (!row) return;
+		row.classList.add("current");
+		if (!this.#page.past().back) return;
+		const [shown, own] = [table.getBoundingClientRect(), row.getBoundingClientRect()];
+		const top = shown.top + table.querySelector("thead").offsetHeight;
+		if (own.top < top) table.scrollTop += own.top - top;
+		else if (own.bottom > shown.bottom) table.scrollTop += own.bottom - shown.bottom;
 	}
 
 	// How much there is, in words.
@@ -603,7 +683,7 @@ class DebuggerView {
 	}
 
 	/*
-		The rows of one of the tables: { head, rows, notes }: head, [{ text, words }], words where a column has words and no numbers; rows, [{ list, current }], list the cells, [{ text, changed }]; notes, where
+		The rows of one of the tables: { head, rows, notes }: head, [{ text, words }], words where a column has words and no numbers; rows, [{ list, clock }], list the cells, [{ text, changed }], and clock the number of its first clock, where it has one; notes, where
 		there are some, sentences to stand under it.
 	*/
 	static #table(trace, look, shows, from, to) {
@@ -627,13 +707,12 @@ class DebuggerView {
 			for (const { index } of columns) list.push(last === null ? { text: '' } : { text: this.#had(trace, last, index), changed: trace.differs(first, last, index) });
 			list.push({ text: this.#written(look, writes), changed: true }, { text: String(clocks) }, { text: this.#time(settled) });
 			if (measured) list.push({ text: energy === null ? '' : Units.readout(energy, "joule", 3) });
-			rows.push({ list: list, current: !done });
+			rows.push({ list: list, clock: count });
 		}
 		return { head: head, rows: rows };
 	}
 
 	static #clocks(trace, look, from, to) {
-		const { simulation } = this.#page.debug();
 		const columns = [];
 		for (const [index, { role, label }] of trace.columns.entries())
 			if (role !== "control" && role !== "step") columns.push({ index: index, text: label, bus: role === "bus" });
@@ -651,7 +730,7 @@ class DebuggerView {
 		head.push({ text: "Written", words: true }, { text: "At rest" });
 		const rows = [];
 		for (let place = from; place < to; place++) {
-			const { count, time, step, on, holder, writes, settled } = trace.clock(place);
+			const { count, step, on, holder, writes, settled } = trace.clock(place);
 			const list = [{ text: String(count) }];
 			if (look.step) list.push({ text: step === null ? 'X' : String(step) });
 			if (look.control) list.push({ text: on.join(' ') });
@@ -662,7 +741,7 @@ class DebuggerView {
 				if (shared) first = false;
 			}
 			list.push({ text: this.#written(look, writes), changed: true }, { text: this.#time(settled) });
-			rows.push({ list: list, current: place === trace.length - 1 && simulation !== null && time === simulation.now });
+			rows.push({ list: list, clock: count });
 		}
 		const { missing = [] } = look.control || {};
 		return { head: head, rows: rows, notes: missing.length ? [Contention.listed(missing) + (missing.length === 1 ? " is on no net" : " are on no net") + " of this circuit, so nobody sees here when " + (missing.length === 1 ? "it is" : "they are") + " on."] : [] };
@@ -680,7 +759,7 @@ class DebuggerView {
 			const list = [{ text: name, changed: true }, { text: count.toLocaleString("en-US") }, { text: Units.format(clocks / count, "none", 3) }, { text: this.#time(settled) }];
 			if (measured) list.push({ text: times ? Units.readout(energy / times, "joule", 3) : '' });
 			if (drawn.watts) list.push({ text: Units.readout(drawn.watts * seconds / count, "joule", 3) });
-			rows.push({ list: list, current: false });
+			rows.push({ list: list });
 		}
 		return { head: head, rows: rows, notes: Energy.told(sources, drawn) };
 	}

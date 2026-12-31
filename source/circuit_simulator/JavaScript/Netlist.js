@@ -17,6 +17,7 @@
 	- driver_input and half_bridge: B, D and V by the equations of Drivers.js, with bridges and delays between them.
 	- bsim4, a transistor inside a chip (roadmap step 9.9): its M has a .model of its own for each kind, corner and size, with all of the kit's numbers for it, so that ngspice needs no file of the kit.
 	- hold: .ic, or a B that joins its nodes at 0 s. timing, field and body are meters: nothing.
+	- heat, by which a part's own power warms it up (Heat.js): nothing of its own, as the models here do not warm up in ngspice. The part's lines have dtemp, how much warmer than the circuit it is at the operating point.
 	- logic and the bridges to it: DigitalNetlist.js.
 	A current that a probe, an F, an H or a B reads goes through a V at 0 V, SPICE's ammeter, where its element is no V itself.
 
@@ -30,7 +31,7 @@
 	reltol is 1e-4 at most: at SPICE's 1e-3 ngspice's steps in time leave larger errors than the ones here do (Tests/netlists.js compares). And with a chip's transistors chgtol is 1e-18 C at most, a ten-thousandth of SPICE's, which is as large as the charges in there: ngspice's ring of five gates is late by
 	most of a period after 4.5 ns with SPICE's, and with this by as little as the one here.
 
-	What is not the same, and said in the notes where it applies: a bounce of a contact; a motor that stands (there it creeps); ngspice's charge under a MOSFET's gate (Meyer's, where this tool conserves charge);
+	What is not the same, and said in the notes where it applies: a bounce of a contact; a motor that stands (there it creeps); a part that warms up (there it is as warm as at the start); ngspice's charge under a MOSFET's gate (Meyer's, where this tool conserves charge);
 	what is unknown (X) in the logic; the moment that a timer's latch switches; and an analysis that ngspice does not have.
 	That moment: a step that is too long ends with the latch switched, and ngspice begins the shorter one with that answer (dctran.c, niiter.c), in which the latch stays as it is. And right after a long
 	step its estimate of a step's error passes a jump in one of a 700th of that at a RELTOL of 1e-4 (cktterr.c), which is long against the latch's 15 ns.
@@ -141,7 +142,7 @@ class Netlist {
 		return list.join(' ');
 	}
 
-	// An expression's tree (Expression.bind) as ngspice's B takes it; input(index) gives what its input reads there.
+	// An expression's tree (Expression.bind) as ngspice's B takes it; input(index) gives what its input reads there, a voltage, a current or a temperature.
 	static expression(tree, input) {
 		const text = (part) => this.expression(part, input);
 		if (tree.op === "number") return tree.value < 0 ? '(' + this.number(tree.value) + ')' : this.number(tree.value);
@@ -205,6 +206,8 @@ class Netlist {
 	#elements = new Map();
 	#parts = null;
 	#rest = null;
+	// How much warmer than the circuit the power of its part has each element that follows the temperature, in kelvin, by its id (#find_rises).
+	#rises = new Map();
 
 
 	/////////// APIs
@@ -338,6 +341,7 @@ class Netlist {
 		if (!this.#options.setup && sweep && sweep.trace) this.note("The curves of one part (I-V curve) are left out: the netlist has a run in time.");
 		this.#find_sources();
 		this.#find_readings();
+		this.#find_rises();
 		const problem = this.#write_logic();
 		if (problem) return problem;
 		this.#write_elements();
@@ -407,7 +411,7 @@ class Netlist {
 			if (element.kind === "controlled" && element.input === "current") this.#metered.set(element.sense, null);
 			if (element.kind !== "behavioral") continue;
 			for (const input of element.program.inputs)
-				if (input.element !== undefined) this.#metered.set(input.element, null);
+				if (input.element !== undefined && this.#elements.get(input.element).kind !== "heat") this.#metered.set(input.element, null);
 		}
 		for (const probe of Blocks.project_of(this.document).probes)
 			for (const term of Circuit.probe_terms(this.compiled, probe).terms) {
@@ -418,6 +422,24 @@ class Netlist {
 					for (const other of elements)
 						if (other.kind === "winding" && other.rotor === element.id) this.#metered.set(other.id, null);
 			}
+	}
+
+	// How warm the parts that their own power warms up are at the operating point: there the netlist holds them.
+	#find_rises() {
+		const parts = [];
+		for (const { id, kind, part, of } of this.compiled.netlist.elements) {
+			if (kind !== "heat") continue;
+			const engine = this.#at_rest();
+			const { voltage, second: celsius } = engine.device(id).measure(engine);
+			// To nine digits: those after them are the solver's alone, and an LM7805 that shuts itself down within a degree needs most of the nine.
+			const rise = Number(voltage.toPrecision(9));
+			for (const element of of) {
+				const { kind: own, tc1, tc2 } = this.#elements.get(element);
+				if (own !== "resistor" || tc1 || tc2) this.#rises.set(element, rise);
+			}
+			parts.push(part + " at " + Units.format(celsius, "celsius"));
+		}
+		if (parts.length) this.note("The models here do not warm up from their own power in ngspice, so what does so in this circuit stays as warm as it is at the operating point: " + Netlist.#listed(parts) + '.');
 	}
 
 	#write_elements() {
@@ -478,7 +500,7 @@ class Netlist {
 		if (kind === "behavioral") return this.#behavioral(element);
 		if (kind === "logic_input") return this.#digital.input(element, this.#pins(element));
 		if (kind === "logic_output") return this.#digital.output(element, this.#pins(element));
-		if (kind === "timing" || kind === "field" || kind === "body") return null;
+		if (kind === "timing" || kind === "field" || kind === "body" || kind === "heat") return null;
 		throw new Error("The netlist has no way to write " + element.id + ", of the kind " + kind + '.');
 	}
 
@@ -525,9 +547,14 @@ class Netlist {
 		this.line(this.name('R', element.id), a, b, Netlist.number(element.resistance), element.tc1 ? "tc1=" + Netlist.number(element.tc1) : '', element.tc2 ? "tc2=" + Netlist.number(element.tc2) : '', this.#temperature(element));
 	}
 
-	// A part at its own temperature, in °C.
-	#temperature({ temperature }) {
-		return typeof temperature === "number" ? "temp=" + Netlist.number(Number((temperature - 273.15).toFixed(9))) : '';
+	// A part at its own temperature, in °C, or as much warmer than the circuit as its own power has it.
+	#temperature({ id, temperature }) {
+		if (typeof temperature === "number") return "temp=" + this.#celsius(temperature);
+		return this.#rises.get(id) ? "dtemp=" + Netlist.number(this.#rises.get(id)) : '';
+	}
+
+	#celsius(kelvin) {
+		return Netlist.number(Number((kelvin - 273.15).toFixed(9)));
 	}
 
 	#track(element) {
@@ -628,7 +655,15 @@ class Netlist {
 	#behavioral(element) {
 		const [a, b] = this.#pins(element);
 		const { tree, inputs } = element.program;
-		const input = (index) => inputs[index].node === undefined ? "i(" + this.#sensor(inputs[index].element) + ')' : "v(" + this.node(inputs[index].node) + ')';
+		const input = (index) => {
+			const { node, element: read, temperature } = inputs[index];
+			if (node !== undefined) return "v(" + this.node(node) + ')';
+			if (temperature || this.#elements.get(read).kind === "heat") {
+				if (typeof element.temperature === "number") return '(' + this.#celsius(element.temperature) + ')';
+				return this.#rises.get(element.id) ? "(temper + " + Netlist.number(this.#rises.get(element.id)) + ')' : "temper";
+			}
+			return "i(" + this.#sensor(read) + ')';
+		};
 		this.line(this.name('B', element.id), a, b, (element.output === "voltage" ? "v=" : "i=") + Netlist.expression(tree, input));
 	}
 
@@ -920,6 +955,11 @@ class Netlist {
 				this.#vectors.push({ id: probe.id, label: label, unit: unit, text: null });
 				continue;
 			}
+			if (probe.kind === "temperature") {
+				this.note(label + " is left out: in the netlist it stays the same.");
+				this.#vectors.push({ id: probe.id, label: label, unit: unit, text: null });
+				continue;
+			}
 			let text = '';
 			for (const term of terms) {
 				const piece = term.node === undefined ? this.#reading(elements[term.element], term.quantity) : term.node === 0 ? '0' : "v(" + this.node(term.node) + ')';
@@ -1028,7 +1068,7 @@ class Netlist {
 			if (vector.text !== '0' && SmallSignal.linear(elements, vector.terms)) linear.push(vector);
 			else {
 				vector.text = null;
-				this.note(vector.label + " is left out: only voltages, currents and speeds follow a small signal.");
+				this.note(vector.label + " is left out: only voltages, currents, speeds and temperatures follow a small signal.");
 			}
 		}
 		if (analysis === "noise") return this.#noise(linear, range, refer);

@@ -7,9 +7,10 @@
 	Every change is at the time the logic gave it. Where several fall in one column of pixels the column is filled, so a pulse is never too short to show; and a glitch (Signals.glitches),
 	shorter than the limit beside them, has a mark over it.
 
-	The view, as the scope's: Live, it ends at the present and is as long as the scope's window (5 times the rate) until zoomed; panned, it holds still. A drag, a sideways wheel or the arrows pan,
+	The view, as the scope's: Live, it ends at the present and is as long as the scope's window (5 times the rate) until zoomed; panned, it holds still. While an earlier moment of the run shows (App.js, look), it goes there, with a line at that moment and a quarter of the view after it. A drag, a sideways wheel or the arrows pan,
 	and the wheel, a pinch, + and −, or a length typed under Shows zoom. Upright, a drag scrolls the rows when there are more than fit. A double click or tap, 0 or Live return to the present.
 	‹ and › go to the picked signal's change before and after the middle of the view, which finds an edge of nanoseconds in a clock of seconds.
+	The times under the diagram are a slider: a press there shows the circuit as it was at that moment, and a drag each one on its way (RewindView.js).
 
 	What it measures. Pointing at a signal, or a tap on it, picks it and tells how long it holds the value there, from one change to the next. Two cursors, A and B, stand at times, so they stay
 	with what they mark; dragged, each snaps to the nearest change within a few pixels, of the picked signal first, and the arrows take it from change to change. Turned on, they hold the view
@@ -34,6 +35,8 @@ class Analyzer {
 	static window = 5e-3;
 	static history = 50;
 	static now = 0;
+	// The circuit time that shows, where that is an earlier moment of the run (App.js), or null at the present.
+	static shown = null;
 	// The signals, by their probes' ids (Signals.js).
 	static signals = new Map();
 
@@ -88,7 +91,7 @@ class Analyzer {
 	static start(canvas) {
 		this.canvas = canvas;
 		this.context = canvas.getContext("2d");
-		for (const id of ["plot", "window", "live", "cursors", "before", "after", "span", "limit", "export_button", "export", "cursor_a", "cursor_b", "pulse", "readout", "measurements", "glitches", "glitch"]) this.#elements[id] = document.getElementById("analyzer_" + id);
+		for (const id of ["plot", "window", "live", "cursors", "before", "after", "span", "limit", "export_button", "export", "cursor_a", "cursor_b", "times", "pulse", "readout", "measurements", "glitches", "glitch"]) this.#elements[id] = document.getElementById("analyzer_" + id);
 		this.#bind();
 		this.resize();
 	}
@@ -121,6 +124,14 @@ class Analyzer {
 		this.follow = true;
 		this.cursors = null;
 		this.#point = null;
+		this.#stepped = null;
+		this.#measured.at = 0;
+	}
+
+	// The run goes on from a circuit time in another way (App.js): what came after it goes.
+	static cut(time) {
+		for (const signal of this.signals.values()) Signals.cut(signal, time);
+		this.now = time;
 		this.#stepped = null;
 		this.#measured.at = 0;
 	}
@@ -213,7 +224,7 @@ class Analyzer {
 
 	static #time_view() {
 		const span = this.span === null ? this.window : this.span;
-		const end = this.follow ? this.now : this.end;
+		const end = !this.follow ? this.end : this.shown === null ? this.now : Math.min(this.now, this.shown + span / 4);
 		return { start: end - span, end: end };
 	}
 
@@ -239,6 +250,8 @@ class Analyzer {
 		const font = this.#token("--mono");
 		const span = view.end - view.start;
 		const x_of = (time) => plot.left + (time - view.start) / span * (plot.right - plot.left);
+		// An earlier moment of the run that shows, where it is in view.
+		const moment = this.shown !== null && this.shown >= view.start && this.shown <= view.end ? this.shown : null;
 		context.textBaseline = "middle";
 		context.lineJoin = "round";
 		this.#paint_times(context, plot, view, x_of, colors, font);
@@ -254,8 +267,8 @@ class Analyzer {
 			const space = plot.row < 28 ? 5 : 7;
 			const box = { top: Math.round(top + space) + 0.5, bottom: Math.round(top + plot.row - space + 1) + 0.5 };
 			const middle = (box.top + box.bottom) / 2;
-			// Its name and, at its right, its value: at the point that is read, or now.
-			const at = live && this.#point ? view.start + (this.#point.x - plot.left) / (plot.right - plot.left) * span : view.end;
+			// Its name and, at its right, its value: at the point that is read, or at the moment that shows, or at the view's end.
+			const at = live && this.#point ? view.start + (this.#point.x - plot.left) / (plot.right - plot.left) * span : moment === null ? view.end : moment;
 			const value = signal ? Signals.value(signal, Math.min(at, this.now)) : null;
 			const shown = value === null ? '–' : Signals.text(value);
 			context.font = (id === this.picked ? "600 " : '') + "11px " + font;
@@ -284,6 +297,15 @@ class Analyzer {
 			context.beginPath();
 			context.roundRect(this.width - 5, plot.top + this.#offset / whole * room, 3, room / whole * room, 1.5);
 			context.fill();
+		}
+		if (moment !== null) {
+			const x = Math.round(x_of(moment)) + 0.5;
+			context.strokeStyle = colors.ink;
+			context.lineWidth = 1.5;
+			context.beginPath();
+			context.moveTo(x, plot.top);
+			context.lineTo(x, plot.bottom);
+			context.stroke();
 		}
 		if (!this.cursors) return;
 		context.strokeStyle = colors.ink_soft;
@@ -522,7 +544,7 @@ class Analyzer {
 	static #update(view) {
 		const elements = this.#elements;
 		const span = view.end - view.start;
-		LiveText.set(elements.window, this.#problem || Units.format(span, "second", 3) + " of circuit time, " + (this.follow ? "live" : "held") + " · every change at its exact time");
+		LiveText.set(elements.window, this.#problem || Units.format(span, "second", 3) + " of circuit time, " + (!this.follow ? "held" : this.shown === null ? "live" : "in the past") + " · every change at its exact time");
 		elements.window.classList.toggle("problem", Boolean(this.#problem));
 		for (const [element, on] of [[elements.live, this.follow], [elements.cursors, this.cursors !== null]])
 			if (element.getAttribute("aria-pressed") !== String(on)) element.setAttribute("aria-pressed", String(on));
@@ -881,6 +903,11 @@ class Analyzer {
 		plot.addEventListener("wheel", (event) => this.#wheel(event), { passive: false });
 		plot.addEventListener("dblclick", () => this.reset_view());
 		plot.addEventListener("keydown", (event) => this.#plot_key(event));
+		RewindView.ruler(elements.times, () => {
+			this.#hold();
+			this.#changed();
+			return Object.assign(this.#time_view(), this.#plot(this.width, this.height));
+		});
 		for (const [element, key] of [[elements.cursor_a, 'a'], [elements.cursor_b, 'b']]) this.#bind_cursor(element, key);
 	}
 

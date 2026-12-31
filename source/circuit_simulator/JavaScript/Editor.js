@@ -752,6 +752,8 @@ class Editor {
 	static set_state(part, on) {
 		const { key } = Parts.types[part.type].state;
 		if (Boolean(part.values[key]) === on) return;
+		// At an earlier moment of the run it takes back the edits that came after that: these are an undo step.
+		if (App.edited_since()) this.remember(null);
 		Blocks.own(App.project, App.path);
 		part.values[key] = on;
 		App.switch_changed(part);
@@ -2106,6 +2108,7 @@ class Editor {
 
 	// The circuit as a snapshot took it, on the sheet it was taken for; only notes or parts' series changing leaves the circuit running (App.changed("notes")). whole: another circuit, which may have come with other settings.
 	static #restore(snapshot, whole = false) {
+		App.leave_past();
 		const data = JSON.parse(snapshot.text);
 		const { project } = App;
 		// The circuit as the simulation sees it, as text: the parts without their series (roadmap step 2.5), all else but the notes.
@@ -2138,11 +2141,11 @@ class Editor {
 		App.return_to(snapshot.path);
 	}
 
-	// What undo restores (#restored), as text, and the sheet that the edit is on: { path, text }.
+	// What undo restores (#restored), as text, with the values that the parts have now, whatever moment of the run shows, and the sheet that the edit is on: { path, text }.
 	static #snapshot(path = App.path) {
 		const data = {};
 		for (const key of this.#restored) data[key] = App.project[key];
-		return { path: path, text: JSON.stringify(data) };
+		return { path: path, text: JSON.stringify(App.as_now(data)) };
 	}
 
 	// A new undo step: the circuit as it was before it. What was undone cannot be done again after it.
@@ -2217,7 +2220,8 @@ class Editor {
 		// Keys in a field are the field's. A slider or a choice has no text of its own to undo, so undo and redo there undo the board, as after a slider's drag. What opens the browser's color picker is no field but a button.
 		const field = target && ((target.tagName === "INPUT" && target.type !== "color") || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
 		const textless = field && (target.tagName === "SELECT" || (target.tagName === "INPUT" && target.type === "range"));
-		if (field && !(textless && command && (key === 'z' || key === 'y'))) return;
+		// The slider over the run's past leaves the keys that run the circuit to that.
+		if (field && !(textless && command && (key === 'z' || key === 'y')) && !RewindView.passes(target, key)) return;
 		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
 		if (dialog) return;
 		if (Viewing.on && !Viewing.takes(event, key)) return;
@@ -2407,6 +2411,11 @@ class Editor {
 		// U runs on to the next step of the microcode, and I to the next instruction (roadmap step 7.5).
 		if (key === 'u' || key === 'i') {
 			if (!(event.repeat && App.clocks_run())) App.step_to(key === 'u' ? "microstep" : "instruction");
+			return;
+		}
+		// G goes to the slider over the run's past, and from there back to the board and to the run as it is now (RewindView.js).
+		if (key === 'g') {
+			if (!event.repeat) RewindView.press();
 			return;
 		}
 		// J minimizes the footer, and brings back what it showed last (Footer.js).

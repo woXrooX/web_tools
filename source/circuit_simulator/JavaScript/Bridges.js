@@ -491,6 +491,15 @@ class LogicInput {
 		return { voltage: voltage, current: current, power: voltage * current + supply * second, second: second, currents: [current, second, -current - second] };
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element, this.#levels, this.#network, this.#signal, this.#voltage, this.#time, this.#middle, this.#changed, this.#entered, this.#before, this.#tried];
+	}
+
+	set privates(values) {
+		[this.#element, this.#levels, this.#network, this.#signal, this.#voltage, this.#time, this.#middle, this.#changed, this.#entered, this.#before, this.#tried] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -790,6 +799,15 @@ class LogicOutput {
 		const current = (at ? -this.#onward(at, at.out, pin, supply) : half * (2 * pin - supply)) + charging;
 		const second = at ? this.#onward(at, at.taken, pin, supply) : half * (supply - pin);
 		return { voltage: pin, current: current, power: pin * current + supply * second, second: second, currents: [current, second, -current - second] };
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#came_from_unknown, this.#asked, this.#output, this.#network, this.#place, this.#logic, this.#way, this.#said, this.#weight, this.#zero, this.#kept, this.#from, this.#to, this.#since, this.#until, this.#wave, this.#entry, this.#off, this.#rest, this.#solved, this.#across, this.#limits, this.#held, this.#doubted];
+	}
+
+	set privates(values) {
+		[this.#came_from_unknown, this.#asked, this.#output, this.#network, this.#place, this.#logic, this.#way, this.#said, this.#weight, this.#zero, this.#kept, this.#from, this.#to, this.#since, this.#until, this.#wave, this.#entry, this.#off, this.#rest, this.#solved, this.#across, this.#limits, this.#held, this.#doubted] = values;
 	}
 
 
@@ -1256,12 +1274,12 @@ class Coupling {
 	}
 
 	/*
-		The step just solved can be accepted: the logic runs up to its end. Returns when the step should end instead, at the
+		The step just solved can be accepted: the logic runs up to its end, or to where it will be cut to end (Engine.advance). Returns when the step should end instead, at the
 		first change of an output on a bridge (breaks) or where the work of one step is done, or Infinity. Where the logic is held (a breakpoint of the debugger, Simulation.js), it ends exactly there.
 	*/
-	meet(engine) {
+	meet(engine, end) {
 		const { logic } = this;
-		const until = this.#ticks(engine.time);
+		const until = this.#ticks(end);
 		if (!logic.crossed.length && logic.now < until) logic.advance(until, Coupling.work);
 		this.breaks = logic.crossed.length > 0 || logic.held;
 		if (logic.failure || (!this.breaks && logic.now >= until)) return Infinity;
@@ -1314,6 +1332,15 @@ class Coupling {
 			logic.advance(horizon);
 		}
 		return changed;
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#supplies, this.#group, this.#links, this.#loose];
+	}
+
+	set privates(values) {
+		[this.#supplies, this.#group, this.#links, this.#loose] = values;
 	}
 
 

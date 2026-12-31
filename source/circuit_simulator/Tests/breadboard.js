@@ -968,15 +968,18 @@ function tests(lookup) {
 				for (const [, original] of examples())
 					if (original.parts.length < 200) built.push(half_built(original, random), half_built(original, random));
 				told(built.length + " circuits half built at random", built);
+				// These circuits and the full boards have random numbers of their own, so one more example changes none of them.
 				const loose = [];
-				for (let round = 0; round < 60; round++) loose.push(parts_at_random(random));
+				const loose_random = random_from(2033727663);
+				for (let round = 0; round < 60; round++) loose.push(parts_at_random(loose_random));
 				told(loose.length + " circuits of parts at random", loose);
 				for (let step = 1; step <= modules.ids().length; step++) told("The guided build, step " + step, [computer_boards.build(step, step - 1)]);
 				checks.push(check("Free holes that a line goes over, in all of these", over.length <= 3, over.length, "at most 3"));
 				// Full boards, with six more jumpers laid one after another.
 				const full = { boards: 0, lines: 0, under: 0, on: 0, over: [], faults: [] };
+				const full_random = random_from(1546026079);
 				for (let round = 0; round < 40; round++) {
-					const { document, take } = crowded(random, round % 4);
+					const { document, take } = crowded(full_random, round % 4);
 					for (let more = 0; more < 6; more++) {
 						const wiring = wired(document);
 						full.boards++;
@@ -1263,13 +1266,15 @@ function tests(lookup) {
 					}
 				}
 				checks.push(same(pulled + " parts dragged on circuits half built, faults of the lines", mixed.length ? mixed.length + ", as " + mixed.slice(0, 3).join("; ") : "none", "none"));
+				// With random numbers of their own, as in breadboard_lines.
 				const loose = [];
+				const loose_random = random_from(1135057911);
 				let lifted = 0;
 				for (let round = 0; round < 20; round++) {
-					const own = parts_at_random(random);
+					const own = parts_at_random(loose_random);
 					const start = shown(own);
 					for (const part of own.parts) {
-						if (!start || !start.spots.has(part.id) || random() < 0.6) continue;
+						if (!start || !start.spots.has(part.id) || loose_random() < 0.6) continue;
 						const { copy, now } = held(own, start, part.id, [3, -20]);
 						lifted++;
 						for (const fault of line_faults(copy, now, part.id)) loose.push(round + ", " + part.id + ": " + fault);
@@ -1616,7 +1621,7 @@ function tests(lookup) {
 			id: "breadboard_parasitics_examples",
 			group: "Breadboard",
 			title: "Every example on a breadboard with its parasitics",
-			about: "Every example rebuilt on breadboards, as above, with the setting on: it passes the structure checks its ideal twin passes, its operating point is found, and the voltages between each part's terminals there are the twin's within what the contacts can change at these currents: 50 mV. With the setting off again its netlist is the ideal twin's, element by element.",
+			about: "Every example rebuilt on breadboards, as above, with the setting on: it passes the structure checks its ideal twin passes, its operating point is found, and the voltages between each part's terminals there are the twin's within what the contacts can change at these currents: 50 mV, or 0.3 V for each ampere of the largest that flows through one. With the setting off again its netlist is the ideal twin's, element by element.",
 			run: () => {
 				const checks = [];
 				for (const [name, original] of examples()) {
@@ -1645,11 +1650,14 @@ function tests(lookup) {
 						}
 						// Each part's voltages, from its first terminal to its others.
 						const across = (at, nodes, index) => engines[at].voltage(nodes[index]) - engines[at].voltage(nodes[0]);
+						let largest = 0;
 						if (!words.length) {
 							for (const [id, nodes] of ideal.part_nodes)
 								for (let index = 1; index < nodes.length; index++) worst = Math.max(worst, Math.abs(across(0, nodes, index) - across(1, compiled.part_nodes.get(id), index)));
+							for (const element of compiled.netlist.elements)
+								if (element.parasitic) largest = Math.max(largest, Math.abs(engines[1].measure(element.id).current));
 						}
-						if (worst > 0.05) words.push("a voltage " + worst.toFixed(3) + " V away");
+						if (worst > Math.max(0.05, 0.3 * largest)) words.push("a voltage " + worst.toFixed(3) + " V away");
 					}
 					twin.settings.parasitics = false;
 					if (netlist_text(circuit.compile(twin)) !== plain) words.push("another netlist with the setting off");

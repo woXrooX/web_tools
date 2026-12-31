@@ -11,6 +11,7 @@
 	of its clocks until nothing changed any more (Logic.follow), and its energy what the supply gave from its first clock to the one after it, where that is known (Energy.js).
 
 	What is noted can change in the middle of a run, as when a person watches one more signal: the clocks so far stay, with nothing for that signal, since nobody noted it then (with_columns).
+	A run can also become another one in the middle, where something is changed in its past (Past.js): what was noted after that place goes, and what it had done to the instructions and the totals with it (cut).
 */
 class Trace {
 	/////////////////////////// Static
@@ -31,8 +32,8 @@ class Trace {
 
 	// The columns, as Debugger.plan gives them.
 	columns = [];
-	// The instructions so far, the oldest first: { first, count, address, word, known, text, name, clocks, done, last, writes, settled, energy }: the place of its first clock and that clock's number; its address, or null; its
-	// word, or null; whether the word is the program's; how many clocks it had so far; whether it is over; the place of the clock after it, or null; [{ memory, address, value, unknown }]; and seconds and joules, or null.
+	// The instructions so far, the oldest first: { first, count, address, word, known, text, name, clocks, done, last, writes, seconds, settled, energy }: the place of its first clock and that clock's number; its address, or null; its
+	// word, or null; whether the word is the program's; how many clocks it had so far; whether it is over; the place of the clock after it, or null; [{ memory, address, value, unknown }]; how long it took, null while it goes on; and seconds and joules, or null.
 	instructions = [];
 	// How many instructions are over so far, those that were dropped too.
 	finished = 0;
@@ -44,8 +45,9 @@ class Trace {
 	program = new Map();
 
 	#rows = [];
-	// The number of the first clock that there ever was.
+	// The number of the first clock that there ever was; and of the instructions that were dropped how many there were, and what each kind of them took, as in kinds.
 	#began = 0;
+	#gone = { finished: 0, kinds: new Map() };
 	#writes = new Map();
 	// Where each column's numbers begin in a row, and last how many a row has; and the places of those that say what drives a bus.
 	#places = [];
@@ -110,8 +112,26 @@ class Trace {
 			trace.#rows.push(moved);
 		}
 		for (const key of ["instructions", "finished", "kinds", "drivers", "program"]) trace[key] = this[key];
-		[trace.#began, trace.#writes, trace.#holders, trace.#holder_places] = [this.#began, this.#writes, this.#holders, this.#holder_places];
+		[trace.#began, trace.#gone, trace.#writes, trace.#holders, trace.#holder_places] = [this.#began, this.#gone, this.#writes, this.#holders, this.#holder_places];
 		return trace;
+	}
+
+	// The run is another one after the clock's edge at this time, or from its start for null: what was noted later is no more. Of the instructions what is left is found anew. Where the trace does not go back that far, it begins anew.
+	cut(time) {
+		const rows = this.#rows;
+		let kept = time === null ? 0 : rows.length;
+		while (kept && rows[kept - 1][0] > time) kept--;
+		for (const count of Array.from(this.#writes.keys()))
+			if (!kept || count > rows[kept - 1][1]) this.#writes.delete(count);
+		if (!kept) this.#gone = { finished: 0, kinds: new Map() };
+		this.#rows = [];
+		this.instructions = [];
+		this.finished = this.#gone.finished;
+		this.kinds = structuredClone(this.#gone.kinds);
+		for (const row of rows.slice(0, kept)) {
+			this.#rows.push(row);
+			this.#follow(this.#rows.length - 1);
+		}
 	}
 
 	// How many clocks there are, and how many older ones were dropped.
@@ -264,7 +284,7 @@ class Trace {
 		// The counter was at 0 before, too: it had not begun.
 		if (present && present.clocks === 1) this.instructions.pop();
 		else if (present) this.#end(present, place);
-		this.instructions.push({ first: place, count: count, address: this.number(place, this.#at.counter), word: null, known: false, text: null, name: null, clocks: 1, done: false, last: null, writes: [], settled: null, energy: null });
+		this.instructions.push({ first: place, count: count, address: this.number(place, this.#at.counter), word: null, known: false, text: null, name: null, clocks: 1, done: false, last: null, writes: [], seconds: null, settled: null, energy: null });
 		this.#fetch(this.instructions[this.instructions.length - 1], place);
 	}
 
@@ -289,23 +309,29 @@ class Trace {
 		instruction.done = true;
 		instruction.last = place;
 		const [from, to] = [this.#rows[instruction.first], this.#rows[place]];
+		instruction.seconds = to[0] - from[0];
 		const energy = to[4] - from[4];
 		if (energy === energy) instruction.energy = energy;
 		for (let at = instruction.first + 1; at <= place; at++) {
 			const { settled } = this.clock(at);
 			if (settled !== null) instruction.settled = Math.max(instruction.settled === null ? 0 : instruction.settled, settled);
 		}
-		if (instruction.name === null) return;
-		if (!this.kinds.has(instruction.name)) this.kinds.set(instruction.name, { count: 0, clocks: 0, seconds: 0, energy: 0, measured: 0, settled: null });
-		const kind = this.kinds.get(instruction.name);
+		this.#add(this.kinds, instruction);
+	}
+
+	// Adds an instruction that is over to what each kind of them took.
+	#add(kinds, { name, clocks, seconds, energy, settled }) {
+		if (name === null) return;
+		if (!kinds.has(name)) kinds.set(name, { count: 0, clocks: 0, seconds: 0, energy: 0, measured: 0, settled: null });
+		const kind = kinds.get(name);
 		kind.count++;
-		kind.clocks += instruction.clocks;
-		kind.seconds += to[0] - from[0];
-		if (instruction.energy !== null) {
-			kind.energy += instruction.energy;
+		kind.clocks += clocks;
+		kind.seconds += seconds;
+		if (energy !== null) {
+			kind.energy += energy;
 			kind.measured++;
 		}
-		if (instruction.settled !== null) kind.settled = Math.max(kind.settled === null ? 0 : kind.settled, instruction.settled);
+		if (settled !== null) kind.settled = Math.max(kind.settled === null ? 0 : kind.settled, settled);
 	}
 
 	// The control signals that are on at a clock.
@@ -320,7 +346,11 @@ class Trace {
 		for (const instruction of this.instructions) {
 			instruction.first -= count;
 			if (instruction.last !== null) instruction.last -= count;
-			if (instruction.first < 0) gone++;
+			if (instruction.first >= 0) continue;
+			gone++;
+			if (!instruction.done) continue;
+			this.#gone.finished++;
+			this.#add(this.#gone.kinds, instruction);
 		}
 		this.instructions.splice(0, gone);
 	}

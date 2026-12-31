@@ -342,9 +342,9 @@ class Logic {
 	#fanout = [];
 	#net_drivers = [];
 	#watched = null;
-	// By net: 1 where a bridge reads it (bind), 2 where a condition does (guard), 3 where both do; whether one of the latter changed at the present time, and who is told.
+	// By net, added up: 1 where a bridge reads it (bind), 2 where a condition does and 4 where any net counts (guard); those of the last two of the nets that changed at the present time, and who is told.
 	#marks = null;
-	#alerted = false;
+	#alerted = 0;
 	#guard = null;
 	/*
 		The wires that several drivers are on (join): by net the place of its wire, or -1; and each wire's { net, drivers }, its first net and all the drivers on it. Those that two of them drive against each other now:
@@ -540,8 +540,9 @@ class Logic {
 			const time = this.next;
 			// All that happens at the present time has: a condition is looked at now, and not in the middle of it.
 			if (this.#alerted && time > this.now) {
-				this.#alerted = false;
-				if (this.#guard(this.now)) break;
+				const own = (this.#alerted & 2) > 0;
+				this.#alerted = 0;
+				if (this.#guard(this.now, own)) break;
 			}
 			if (time > until) {
 				if (until > this.now) {
@@ -702,7 +703,7 @@ class Logic {
 
 	// The nets that bridges read: advance stops right after a cycle in which one changed.
 	bind(nets) {
-		for (let net = 0; net < this.#marks.length; net++) this.#marks[net] &= 2;
+		for (let net = 0; net < this.#marks.length; net++) this.#marks[net] &= 6;
 		for (const net of nets) this.#marks[net] |= 1;
 	}
 
@@ -726,12 +727,15 @@ class Logic {
 			if (!joined.has(net)) lay([net]);
 	}
 
-	// The nets that a condition reads (Breakpoints.js, roadmap step 7.5): after a time at which one of them changed, once all that happens at that time has, told is called with it, in ticks, and has advance stop there by returning true.
-	guard(nets, told) {
-		for (let net = 0; net < this.#marks.length; net++) this.#marks[net] &= 1;
+	/*
+		The nets that a condition reads (Breakpoints.js, roadmap step 7.5): after a time at which one of them changed, once all that happens at that time has, told is called with it, in ticks, and has advance stop there by returning true.
+		any: also where another net changed, the present time included; told's second argument is whether one of nets did.
+	*/
+	guard(nets, told, any = false) {
+		for (let net = 0; net < this.#marks.length; net++) this.#marks[net] = this.#marks[net] & 1 | (any ? 4 : 0);
 		for (const net of nets) this.#marks[net] |= 2;
 		this.#guard = told;
-		this.#alerted = false;
+		this.#alerted = any ? 4 : 0;
 	}
 
 	/*
@@ -830,6 +834,15 @@ class Logic {
 		return this.#by_id.get(id).network.voltage(signal, this.now);
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#parts, this.#by_id, this.#supplies, this.#since, this.#slopes, this.#fanout, this.#net_drivers, this.#watched, this.#marks, this.#alerted, this.#guard, this.#wires, this.#shared, this.#fights, this.#conflicts, this.#followed, this.#follower, this.#halted, this.#changed, this.#changed_before, this.#phase, this.#driver_part, this.#driver_net, this.#driver_value, this.#pending_value, this.#pending_time, this.#pending_slope, this.#pending_since, this.#pending_joules, this.#joules, this.#measured, this.#token, this.#lines, this.#clocks, this.#wakes, this.#networks, this.#heap_time, this.#heap_driver, this.#heap_token, this.#heap_size, this.#touched, this.#touched_mark, this.#active, this.#settling, this.#running, this.#cycles, this.#told, this.#warned];
+	}
+
+	set privates(values) {
+		[this.#parts, this.#by_id, this.#supplies, this.#since, this.#slopes, this.#fanout, this.#net_drivers, this.#watched, this.#marks, this.#alerted, this.#guard, this.#wires, this.#shared, this.#fights, this.#conflicts, this.#followed, this.#follower, this.#halted, this.#changed, this.#changed_before, this.#phase, this.#driver_part, this.#driver_net, this.#driver_value, this.#pending_value, this.#pending_time, this.#pending_slope, this.#pending_since, this.#pending_joules, this.#joules, this.#measured, this.#token, this.#lines, this.#clocks, this.#wakes, this.#networks, this.#heap_time, this.#heap_driver, this.#heap_token, this.#heap_size, this.#touched, this.#touched_mark, this.#active, this.#settling, this.#running, this.#cycles, this.#told, this.#warned] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -842,7 +855,7 @@ class Logic {
 	#clear() {
 		this.#running = false;
 		this.#cycles = 0;
-		this.#alerted = false;
+		this.#alerted = 0;
 		this.#changed = -Infinity;
 		this.#changed_before = -Infinity;
 		this.#phase.sources = 2;
@@ -1110,7 +1123,7 @@ class Logic {
 			}
 			const mark = this.#marks[net];
 			if (mark & 1) this.crossed.push(net);
-			if (mark & 2) this.#alerted = true;
+			this.#alerted |= mark & 6;
 			const fanout = this.#fanout[net];
 			for (let place = 0; place < fanout.length; place++) {
 				const part = fanout[place];

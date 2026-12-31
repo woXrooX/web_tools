@@ -234,6 +234,15 @@ class Matrix {
 		return bytes;
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#lu, this.#order, this.#residual, this.#correction, this.#lu_low, this.#low];
+	}
+
+	set privates(values) {
+		[this.#lu, this.#order, this.#residual, this.#correction, this.#lu_low, this.#low] = values;
+	}
+
 
 	/////////// Helpers
 

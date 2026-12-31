@@ -56,6 +56,11 @@ class Signals {
 		values.splice(0, drop);
 	}
 
+	// Drops what came after a time.
+	static cut(signal, time) {
+		signal.times.length = signal.values.length = this.index(signal, time) + 1;
+	}
+
 	// The place of the last change at or before a time, or -1.
 	static index(signal, time) {
 		const { times } = signal;

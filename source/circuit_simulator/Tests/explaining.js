@@ -21,7 +21,7 @@ function tests(lookup) {
 	const { E, abs, exp, max, pow, sqrt } = Math;
 
 	// Examples that have every kind of element between them.
-	const examples = ["junctions", "adjust", "converter", "joule_thief", "motor", "relay", "stepper", "opamps", "sources", "reflections", "mixed_signal", "half_adder", "h_bridge", "flasher", "mistakes", "chip_inverter"];
+	const examples = ["junctions", "adjust", "converter", "joule_thief", "motor", "relay", "stepper", "opamps", "sources", "reflections", "mixed_signal", "half_adder", "h_bridge", "flasher", "mistakes", "chip_inverter", "heat"];
 
 	// A document at its start: { document, compiled, engine, advance(seconds) }, or what stopped it.
 	const started = (document) => {
@@ -146,7 +146,9 @@ function tests(lookup) {
 		winding: (v) => [[v.R * v.I + v["dΦ / dt"] + v.E, v.V, 1], [v.L * v.I, v['Φ'], 0], [(v.s ?? 1) * v["kω"], v.E, 1e-6]],
 		// The solver lets its equation be off by ABSTOL, 1 pA.
 		rotor: (v, law) => law.startsWith("kω = 0") ? [] : [[v["T / k"] - v["T_{F} / k"], v["(J / k^{2}) · d(kω) / dt"], 1e-3 / 1e-9]],
-		half_bridge: (v) => [[v["I_{down}"] + v["I_{over}"] - v["I_{up}"] - v["I_{under}"], v.I, abs(v["I_{down}"]) + abs(v["I_{up}"])]]
+		half_bridge: (v) => [[v["I_{down}"] + v["I_{over}"] - v["I_{up}"] - v["I_{under}"], v.I, abs(v["I_{down}"]) + abs(v["I_{up}"])]],
+		// The solver lets a temperature move by a millionth of a degree and RELTOL of it in its last solve, and its power with it.
+		heat: (v, law) => [[law.includes("T_{0}") ? v["T_{0}"] + v.Z * v.P : law.includes("R_{θ}") ? v["T_{a}"] + v["R_{θ}"] * v.P : v["T_{a}"], v.T, 1e-6 / 1e-9]]
 	};
 	// How far a law is off, as a part of its size.
 	const off = ([found, shown, size]) => abs(found - shown) / max(abs(found), abs(shown), size, 1e-300);
@@ -174,7 +176,7 @@ function tests(lookup) {
 			about: "The same circuits twice, once with an explanation asked for after every few steps, once without: every unknown of every one of 400 time points is the same, to the last bit. So looking at an explanation changes nothing.",
 			run: () => {
 				const checks = [];
-				for (const id of ["converter", "half_adder", "motor", "relay", "mixed_signal", "reflections", "flasher"]) {
+				for (const id of ["converter", "half_adder", "motor", "relay", "mixed_signal", "reflections", "flasher", "heat"]) {
 					const [plain, asking] = [started(circuit.example(id)), started(circuit.example(id))];
 					const { rate: speed } = plain.document.settings;
 					const [part] = asking.compiled.part_elements.keys();
@@ -237,7 +239,7 @@ function tests(lookup) {
 			id: "explain_laws",
 			group: "Explanations",
 			title: "Each law gives what the solver found",
-			about: "Every element of every part of 16 examples, at their starts and at 7 moments of their runs: the law that is shown, worked out from the numbers beside it, gives the current or the voltage that the solver found, to 1e-9 of its terms.",
+			about: "Every element of every part of 17 examples, at their starts and at 7 moments of their runs: the law that is shown, worked out from the numbers beside it, gives the current or the voltage that the solver found, to 1e-9 of its terms.",
 			run: () => {
 				const seen = new Map();
 				const worst = new Map();

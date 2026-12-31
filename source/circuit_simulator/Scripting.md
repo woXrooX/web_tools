@@ -58,7 +58,7 @@ What else a circuit can do:
 | --- | --- |
 | `lab.set("R1", { resistance: "2.2k" })` | Gives a part other values. `"X1.R1"` is R1 inside the block X1, and then only there. A switch is a value too: `{ closed: true }`. Where a value gives a part other pins, as a gate's `inputs`, its wires stay with them, and it is an error where there is no room. |
 | `lab.remove("R1")` | Takes a part out. |
-| `lab.settings({ temperature: 85 })` | The circuit's `temperature` in °C, `corner`, the process corner of its SKY130 transistors, `"tt"`, `"ff"`, `"ss"`, `"sf"` or `"fs"`, `rate`, how much of its time passes in a second of the page, `method`, `"trapezoidal"` or `"gear"`, `rest` and `bypass`, `true` to leave quiet parts of a large circuit at rest or to use SPICE's bypass, a breadboard's `parasitics`, and SPICE's `reltol`, `vntol`, `abstol`, `chgtol`, `gmin` and `trtol`. |
+| `lab.settings({ temperature: 85 })` | The circuit's `temperature` in °C, `heat`, `"warm"` or `"cold"` where its transistors, rectifiers, regulators and motor drivers warm up from their own power, and `"off"` where they do not, `corner`, the process corner of its SKY130 transistors, `"tt"`, `"ff"`, `"ss"`, `"sf"` or `"fs"`, `rate`, how much of its time passes in a second of the page, `method`, `"trapezoidal"` or `"gear"`, `rest` and `bypass`, `true` to leave quiet parts of a large circuit at rest or to use SPICE's bypass, a breadboard's `parasitics`, and SPICE's `reltol`, `vntol`, `abstol`, `chgtol`, `gmin` and `trtol`. |
 | `lab.probe("OUT")` | Puts a probe there, for the scope of the page. `start` and the analyses read the probes when they are given no names. |
 | `lab.level("X1", "behavior")` | How a block is simulated: `"drawn"`, `"switch"`, `"gate"` or `"behavior"`. |
 | `lab.fill("X1", { M: [1, 2, 3] })` | What a memory in a block holds when the power comes on. `add` takes the same as `contents`. |
@@ -125,11 +125,14 @@ show(lab);
 | `"I(R1)"`, `"I(Q1, collector)"` | The current into a part at its first pin, or at another. |
 | `"P(R1)"` | The power that a part takes up. |
 | `"speed(M1)"` | A motor's speed in rpm; also `torque(M1)`, `angle(M1)` and, of a stepper, `asked_angle(M1)`. |
+| `"temperature(Q1)"` | How hot a part's chip is, in °C, where the setting `heat` has it warm up from its own power. |
 | `"P1"` | What the probe P1 of the circuit reads. |
 
 ## Running it
 
 `lab.start({ watch, step })` starts the circuit from its operating point, at 0 s, and `lab.operating_point()` is the same for who only wants to read it at rest. `watch` names the signals whose curves are kept, one or a list. `step` is the longest time step. The solver takes shorter ones by itself where the circuit needs them. Without it the longest is the page's, 1/240 of the circuit's `rate`: 4 µs, unless you set it. A slow circuit, as a motor, is done sooner with a longer one.
+
+Where parts warm up from their own power (the setting `heat`), both begin with them as it says: `"warm"`, as warm as they get in the end, or `"cold"`, at the circuit's temperature, which is also how they begin where one of them has no temperature at which it stays. A sweep, a response and noise have them warm with either.
 
 What runs is a copy: what you do to it is not in `lab`, and what you do to `lab` is not in it.
 

@@ -268,8 +268,11 @@ class LabRun {
 				read.bits.push(...bits);
 			}
 		}
-		else read = Circuit.probe_terms(this.#compiled, LabNames.probe(project, name));
-		if (!read.bits && !read.terms.length) throw new Error('“' + name + "” reads nothing: nothing that is simulated by itself is there.");
+		else {
+			const probe = LabNames.probe(project, name);
+			read = Circuit.probe_terms(this.#compiled, probe);
+			if (!read.bits && !read.terms.length) throw new Error('“' + name + "” reads nothing: " + (probe.kind === "temperature" ? "its chip warms up only where it is simulated, with the setting heat on and without a temperature of its own." : "nothing that is simulated by itself is there."));
+		}
 		this.#terms.set(name, read);
 		return read;
 	}

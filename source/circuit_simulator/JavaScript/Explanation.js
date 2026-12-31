@@ -29,7 +29,7 @@ class Explanation {
 	// Each kind of element in a word or two, where a part has several.
 	static #kinds = {
 		resistor: "resistor", track: "resistance", capacitor: "capacitor", inductor: "inductor", source: "source", supply: "supply", switch: "switch", contact: "contact", coil: "coil", hold: "start", diode: "diode", controlled: "controlled source", behavioral: "source with an expression",
-		bjt: "transistor", mosfet: "MOSFET", bsim4: "MOSFET", winding: "winding", rotor: "rotor", line: "transmission line", driver_input: "input", half_bridge: "output", logic_input: "input", logic_output: "output"
+		bjt: "transistor", mosfet: "MOSFET", bsim4: "MOSFET", winding: "winding", rotor: "rotor", line: "transmission line", driver_input: "input", half_bridge: "output", logic_input: "input", logic_output: "output", heat: "heat"
 	};
 
 	// What the solver follows of each kind from one iteration to the next: numbers of what it works with (SolveNotes.js), each with its symbol and unit. A kind that is not here has straight laws, and there the unknowns say it all.
@@ -43,7 +43,8 @@ class Explanation {
 		rotor: [["kω", "speed", "volt"], ["T / k", "torque", "ampere"]],
 		driver_input: [['V', "voltage", "volt"], ['I', "current", "ampere"]],
 		half_bridge: [['V', "voltage", "volt"], ['I', "current", "ampere"]],
-		logic_output: [['V', "voltage", "volt"], ['I', "current", "ampere"]]
+		logic_output: [['V', "voltage", "volt"], ['I', "current", "ampere"]],
+		heat: [['T', "temperature", "celsius"], ['P', "power", "watt"]]
 	};
 
 	// How many unknowns the steps of a part with straight laws show at most.
@@ -279,10 +280,16 @@ class Explanation {
 	// An unknown as Engine.unknown describes it: { name, about }: V(OUT) or I(V1), and what that is.
 	static #unknown(names, { kind, node, owner, name }) {
 		if (node >= 0) return { name: "V(" + this.#node_name(names, node) + ')', about: names.drawn.has(node) ? "the voltage of this net from ground" : "the voltage of a node inside a part's model" };
+		if (name === "temperature") return { name: this.#temperature_name(names, owner), about: "how hot its chip is" };
 		const whose = this.#here(names.compiled, owner);
 		if (kind === 'i') return { name: "I(" + whose + (name ? ", " + name : '') + ')', about: "the current into its first end" };
 		if (name === "speed") return { name: "kω(" + whose + ')', about: "how fast it turns, as the voltage that this makes in its winding" };
 		return { name: "V(" + whose + ", " + name + ')', about: "the voltage of a node inside it, behind a resistance" };
+	}
+
+	// What the temperature of a part's chip is called, by the id of the part's heat (Heat.js): T(Q1).
+	static #temperature_name(names, heat) {
+		return "T(" + this.#here(names.compiled, heat.slice(0, -Heat.suffix.length)) + ')';
 	}
 
 	static #node_name(names, node) {
@@ -323,6 +330,7 @@ class Explanation {
 		if (name === 'L' && kind === "coil") return "Coil";
 		if (name === 'W') return "Winding";
 		if (name === "ROTOR") return "Rotor";
+		if (kind === "heat") return "Heat";
 		if (kind === "winding") return "Winding " + name;
 		if (name === "VCC" && kind === "resistor") return "What it takes of its supply";
 		if (name.endsWith(" read")) return "Input " + name.slice(0, -5);
@@ -350,10 +358,29 @@ class Explanation {
 		return iterations[iterations.length - 1];
 	}
 
-	// The unit of each equation of an answer: a node's is in amperes, a branch's own in volts, unless it says what a current is.
+	// The unit of an unknown, as Engine.unknown describes it: only a chip's temperature (Heat.js) is no voltage and no current.
+	static #unit({ kind, node, name }) {
+		if (node < 0 && name === "temperature") return "celsius";
+		return kind === 'v' ? "volt" : "ampere";
+	}
+
+	// Whether a chip's temperature is among the unknowns of an answer.
+	static #warms({ unknowns }) {
+		for (const unknown of unknowns) if (this.#unit(unknown) === "celsius") return true;
+		return false;
+	}
+
+	// Whether an unknown has an equation of its own, as a branch's current and a chip's temperature have, and not a net's sum of currents.
+	static #has_own(unknown) {
+		return this.#unit(unknown) !== "volt";
+	}
+
+	// The unit of each equation of an answer: a node's is in amperes, a branch's own in volts, unless it says what a current is, and a temperature's own in degrees.
 	static #equation_unit(answer, place) {
-		const { kind, owner } = answer.unknowns[place];
-		if (kind === 'v') return "ampere";
+		const { owner } = answer.unknowns[place];
+		const unit = this.#unit(answer.unknowns[place]);
+		if (unit === "celsius") return unit;
+		if (unit === "volt") return "ampere";
 		const at = this.#place_of(answer.elements, "id", owner);
 		if (at < 0) return "volt";
 		const { state } = this.#last(answer).elements[at].working;
@@ -361,10 +388,10 @@ class Explanation {
 		return own === "contact" || (own === "switch" && state === "open") || (own === "supply" && state !== "cv") ? "ampere" : "volt";
 	}
 
-	// The unit of what stands before an unknown in an equation.
-	static #factor_unit(equation, kind) {
-		if (equation === "ampere") return kind === 'v' ? "siemens" : "ratio";
-		return kind === 'v' ? "ratio" : "ohm";
+	// The unit of what stands before something in one unit, where the two together are in another.
+	static #factor_unit(whole, unit) {
+		if (whole === unit) return "ratio";
+		return { ampere: { volt: "siemens", celsius: "ampere_per_kelvin" }, volt: { ampere: "ohm", celsius: "volt_per_kelvin" }, celsius: { volt: "kelvin_per_volt", ampere: "kelvin_per_ampere" } }[whole][unit];
 	}
 
 	/*
@@ -392,16 +419,17 @@ class Explanation {
 		const rows = [];
 		for (const place of [...found.keys()].sort((a, b) => a - b)) {
 			const { factors, source, comes } = found.get(place);
-			const { kind } = answer.unknowns[place];
+			const own = this.#has_own(answer.unknowns[place]);
 			const unit = this.#equation_unit(answer, place);
 			const terms = [];
 			for (const column of [...factors.keys()].sort((a, b) => a - b)) {
 				const value = factors.get(column);
 				if (value === 0) continue;
-				terms.push({ value: value, unit: this.#factor_unit(unit, answer.unknowns[column].kind), name: names.unknowns[column].name, at: answer.unknowns[column].value, at_unit: answer.unknowns[column].kind === 'v' ? "volt" : "ampere", place: column });
+				const at_unit = this.#unit(answer.unknowns[column]);
+				terms.push({ value: value, unit: this.#factor_unit(unit, at_unit), name: names.unknowns[column].name, at: answer.unknowns[column].value, at_unit: at_unit, place: column });
 			}
-			const row = { place: place, own: kind === 'i', of: this.#row_name(names, answer, place), terms: terms, constant: null, right: null, comes: null };
-			if (kind === 'i') row.right = { value: source, unit: unit };
+			const row = { place: place, own: own, of: this.#row_name(names, answer, place), terms: terms, constant: null, right: null, comes: null };
+			if (own) row.right = { value: source, unit: unit };
 			else {
 				if (source !== 0) row.constant = { value: -source, unit: unit };
 				row.comes = { value: comes, unit: unit };
@@ -415,6 +443,7 @@ class Explanation {
 	static #row_name(names, answer, place) {
 		const { node, owner, name, kind } = answer.unknowns[place];
 		if (node >= 0) return this.#node_name(names, node);
+		if (name === "temperature") return this.#temperature_name(names, owner);
 		return this.#here(names.compiled, owner) + (name && !(kind === 'v' && name === "speed") ? ", " + name : '');
 	}
 
@@ -426,7 +455,7 @@ class Explanation {
 			for (const term of terms) used.add(term.place);
 		}
 		const legend = [];
-		for (const place of [...used].sort((a, b) => a - b)) legend.push({ symbol: names.unknowns[place].name, label: names.unknowns[place].about, value: answer.unknowns[place].value, unit: answer.unknowns[place].kind === 'v' ? "volt" : "ampere" });
+		for (const place of [...used].sort((a, b) => a - b)) legend.push({ symbol: names.unknowns[place].name, label: names.unknowns[place].about, value: answer.unknowns[place].value, unit: this.#unit(answer.unknowns[place]) });
 		return { kind: "values", caption: "The unknowns in them, solved", rows: legend };
 	}
 
@@ -443,7 +472,7 @@ class Explanation {
 	// ---- the solver's steps ----
 
 	static #unknown_column(answer, names, place) {
-		return { text: names.unknowns[place].name, unit: answer.unknowns[place].kind === 'v' ? "volt" : "ampere", read: (iteration) => iteration.at[place] };
+		return { text: names.unknowns[place].name, unit: this.#unit(answer.unknowns[place]), read: (iteration) => iteration.at[place] };
 	}
 
 	// The columns that say how a part got to where it is: what #followed names, or its unknowns.
@@ -492,20 +521,21 @@ class Explanation {
 			const { moved } = iteration;
 			if (moved === null) cells.push(index === iterations.length - 1 && ok ? "nothing: this is the solution" : '–', null);
 			else {
-				const unit = moved.of.kind === 'v' ? "volt" : "ampere";
+				const unit = this.#unit(moved.of);
 				cells.push(this.#unknown(names, moved.of).name + " by " + Units.format(moved.by, unit), { value: moved.allowed, unit: unit });
 			}
 			rows.push({ cells: cells, note: moved === null && index === iterations.length - 1 && ok });
 		}
 		blocks.push({ kind: "table", caption: this.#times(count, "iteration") + (iterations.length < count ? ", the last " + iterations.length + " of them" : ''), head: head, rows: rows });
-		blocks.push({ kind: "text", text: ok ? "It is done when a solve moves nothing by more than it may, " + this.#allowance(options) + ", and every current is what its straight line said." : "It found no solution this way, so it tried another." });
+		blocks.push({ kind: "text", text: ok ? "It is done when a solve moves nothing by more than it may, " + this.#allowance(answer) + ", and every current is what its straight line said." : "It found no solution this way, so it tried another." });
 		if (answer.beside) blocks.push({ kind: "text", text: "The run itself left something out here, as this circuit's settings let it: what is at rest, or a transistor that hardly moved. For this explanation everything was solved, so its numbers can differ from the run's by what the tolerances allow." });
 		return blocks;
 	}
 
 	// How far an unknown may move in a solve that counts as the last, in words.
-	static #allowance({ reltol, vntol, abstol }) {
-		return Units.format(reltol * 100, "percent") + " of its size and " + Units.format(vntol, "volt") + " or " + Units.format(abstol, "ampere");
+	static #allowance(answer) {
+		const { reltol, vntol, abstol } = answer.options;
+		return Units.format(reltol * 100, "percent") + " of its size and " + Units.format(vntol, "volt") + (this.#warms(answer) ? ", " + Units.format(vntol, "celsius") : '') + " or " + Units.format(abstol, "ampere");
 	}
 
 	// How a part took what the solve before had for it: a curve its voltages, a supply its limits.
@@ -522,9 +552,10 @@ class Explanation {
 	}
 
 	static #solve_name(solves, index) {
-		const { shunt, factor } = solves[index];
+		const { shunt, factor, warming } = solves[index];
 		if (shunt > 0) return "With " + Units.format(shunt, "siemens") + " from each net to ground";
 		if (factor < 1) return "With its sources at " + Units.format(factor * 100, "percent");
+		if (warming !== null) return warming === Infinity ? "With its parts as warm as their power makes them" : "With its parts on their way there";
 		return index === 0 ? "The circuit as it is" : "The circuit as it is, again";
 	}
 
@@ -543,11 +574,11 @@ class Explanation {
 		const block = { kind: "matrix", names: [], rows: [], cells: [], right: [], marked: [] };
 		for (const place of unknowns.keys()) {
 			const unit = this.#equation_unit(answer, place);
-			block.names.push({ name: names.unknowns[place].name, value: unknowns[place].value, unit: unknowns[place].kind === 'v' ? "volt" : "ampere" });
-			block.rows.push({ own: unknowns[place].kind === 'i', of: this.#row_name(names, answer, place) });
+			block.names.push({ name: names.unknowns[place].name, value: unknowns[place].value, unit: this.#unit(unknowns[place]) });
+			block.rows.push({ own: this.#has_own(unknowns[place]), of: this.#row_name(names, answer, place) });
 			block.right.push({ value: rhs[place], unit: unit, from: [] });
 			for (let column = 0; column < size; column++) {
-				block.cells.push({ value: cells[place * size + column], unit: this.#factor_unit(unit, unknowns[column].kind), from: [] });
+				block.cells.push({ value: cells[place * size + column], unit: this.#factor_unit(unit, this.#unit(unknowns[column])), from: [] });
 				block.marked.push(place === own);
 			}
 		}
@@ -564,12 +595,14 @@ class Explanation {
 
 	// ---- what stands behind each heading's ⓘ ----
 
-	static #info(key, { options, start }) {
+	static #info(key, answer) {
+		const { options, start } = answer;
+		const warms = this.#warms(answer);
 		const text = {
 			doing: "The law that it follows at this moment, with the numbers that the solver used in it. A part with a curve has several, one for each region it can work in, and changes over by itself.",
 			meets: "What flows into a net flows out of it again: the currents add up to 0 (Kirchhoff's current law). A minus sign is a current that comes out of the part. What is left of the sum is as much as the solver allows itself: " + Units.format(options.reltol * 100, "percent") + " of the currents and " + Units.format(options.abstol, "ampere") + '.',
-			adds: "The solver has one equation for each net: all currents that leave it add up to 0. Each part adds its own terms to those of the nets that it is on. A number without an unknown is a current that is known already: a source's, or where a curve's straight line would begin, I − G · V. Where a current does not follow from voltages, as an ideal source's, it is one more unknown, and the part brings one more equation. Ground is 0 V by definition, so it has neither. This is modified nodal analysis (C.-W. Ho, A. E. Ruehli and P. A. Brennan, 1975), which SPICE uses too.",
-			steps: "A curve cannot be solved in one go. The solver puts a straight line in its place, the one that touches it at the last voltage, solves that, goes where it leads, and does so again until nothing moves any more: Newton and Raphson's method. A junction's curve is so steep that a step along its line may go much too far, so it is held back." + (start ? " Where that does not get there, it first solves an easier circuit, with conductances to ground or with smaller sources, and goes on from there." : ''),
+			adds: "The solver has one equation for each net: all currents that leave it add up to 0. Each part adds its own terms to those of the nets that it is on. A number without an unknown is a current that is known already: a source's, or where a curve's straight line would begin, I − G · V. Where a current does not follow from voltages, as an ideal source's, it is one more unknown, and the part brings one more equation." + (warms ? " So is the temperature of a chip that its own power warms up." : '') + " Ground is 0 V by definition, so it has neither. This is modified nodal analysis (C.-W. Ho, A. E. Ruehli and P. A. Brennan, 1975), which SPICE uses too.",
+			steps: "A curve cannot be solved in one go. The solver puts a straight line in its place, the one that touches it at the last voltage, solves that, goes where it leads, and does so again until nothing moves any more: Newton and Raphson's method. A junction's curve is so steep that a step along its line may go much too far, so it is held back." + (start ? " Where that does not get there, it first solves an easier circuit, with conductances to ground or with smaller sources, and goes on from there." : '') + (start && warms ? " A part that its own power warms up is at the circuit's temperature first, and warms up once all else is solved." : ''),
 			all: "One row for each equation, one column for each unknown, and what the terms add up to at the right. The solver takes it apart (LU factorization) and gets every unknown at once. What this part or net has in it is marked. Choose a number to see which parts put it there."
 		}[key];
 		const label = { doing: "what it does", meets: "the currents of a net", adds: "the equations", steps: "how it is solved", all: "all equations" }[key];
@@ -628,6 +661,7 @@ class Explanation {
 			rows: [row('V', "voltage at it", working.voltage, "volt"), row("V_{IL}", "low up to here", working.low, "volt"), row("V_{IH}", "high from here on", working.high, "volt"), row('I', "current into it", working.current, "ampere")]
 		};
 		if (kind === "half_bridge") return this.#half_bridge(working);
+		if (kind === "heat") return this.#heat(working, answer);
 		if (kind === "logic_input") return this.#logic_input(working, reading);
 		return this.#logic_output(working, reading);
 	}
@@ -765,9 +799,11 @@ class Explanation {
 		const row = this.#row;
 		const [unit, symbol] = state === "voltage" ? ["volt", 'V'] : ["ampere", 'I'];
 		const rows = [row(symbol, "what its expression gives", value, unit)];
-		for (const { node, element, value: at, slope } of inputs) {
-			const [name, own] = node !== null ? ["V(" + this.#node_name(names, node) + ')', "volt"] : ["I(" + this.#here(names.compiled, element) + ')', "ampere"];
-			rows.push(row(name, "an input of it", at, own), row('d' + symbol + " / d" + name, "how it follows that", slope, own === unit ? "ratio" : unit === "ampere" ? "siemens" : "ohm"));
+		for (const { node, element, temperature, value: at, slope } of inputs) {
+			const [name, own] = temperature ? [element === null ? 'T' : this.#temperature_name(names, element), "celsius"] : node !== null ? ["V(" + this.#node_name(names, node) + ')', "volt"] : ["I(" + this.#here(names.compiled, element) + ')', "ampere"];
+			rows.push(row(name, temperature ? "how hot its chip is" : "an input of it", at, own));
+			// The circuit's own temperature is given, so nothing asks how it follows that.
+			if (!temperature || element !== null) rows.push(row('d' + symbol + " / d" + name, "how it follows that", slope, this.#factor_unit(unit, own)));
 		}
 		return {
 			state: "It follows its expression.", text: "The solver takes what the expression gives at the last voltages and how it changes with each of its inputs: straight lines in place of a curve.", laws: [symbol + " = f(…)"],
@@ -876,6 +912,29 @@ class Explanation {
 		return {
 			state: told[0], text: told[1] + " Each of the four ways loses a voltage at its current, by the datasheet's numbers.", laws: ["I = I_{down} + I_{over} − I_{up} − I_{under}"],
 			rows: [row('V', "voltage at it", voltage, "volt"), row("V_{S}", "voltage of its supply", supply, "volt"), row("I_{up}", "through its upper transistor, from the supply", source, "ampere"), row("I_{down}", "through its lower transistor, to ground", sink, "ampere"), row("I_{over}", "through the diode to the supply", over, "ampere"), row("I_{under}", "through the diode from ground", under, "ampere"), row('I', "current into it", current, "ampere")]
+		};
+	}
+
+	static #heat({ state, temperature, ambient, power, resistance, share, carried, before }, { options }) {
+		const row = this.#row;
+		const rows = [row('T', "how hot its chip is", temperature, "celsius"), row("T_{a}", "the circuit's temperature, that of the air around it", ambient, "celsius"), row('P', "the power that the whole part takes up", power, "watt"), row("R_{θ}", "its thermal resistance, from the chip to the air", resistance, "kelvin_per_watt")];
+		if (state === "warming") return { state: "It is as warm as its power makes it.", text: "At rest as much heat leaves its chip as its power makes. The warmer it is than the air, the more leaves it, so there is one temperature for each power. The part's currents follow that temperature, and its power follows them: so the solver finds all of it at once.", laws: ["T = T_{a} + R_{θ} · P"], rows: rows };
+		if (state !== "moving") {
+			const told = {
+				adrift: ["It has no temperature at which it stays.", "No temperature up to " + Units.format(Heat.hottest, "celsius") + ", where its model ends, is hot enough for as much heat to leave it as its power makes, which often grows the hotter it gets. So a run starts with every part at the circuit's temperature, and shows how this one goes up."],
+				waits: ["It starts cold.", "Another part of the circuit has no temperature at which it stays, so there is no telling how warm this one gets beside it. A run starts with every part at the circuit's temperature, and shows it."],
+				stays: ["It starts cold.", "The setting Heat has a run start with it at the circuit's temperature, as when the power comes on. In the run its power warms it up."]
+			}[state];
+			return { state: told[0], text: told[1], laws: ["T = T_{a}"], rows: rows };
+		}
+		// It is where this power takes it in the end, by what the solver lets pass, or on its way there.
+		const rise = resistance * power;
+		const there = Math.abs(temperature - ambient - rise) <= options.reltol * Math.abs(rise) + options.vntol;
+		return {
+			state: there || temperature === before ? "Its temperature stays." : temperature > before ? "It warms up." : "It cools down.",
+			text: "Its power warms its chip, and from there the heat goes through the package into the air: a row of thermal resistances with heat capacities, each with a time of its own. The solver takes the power for a straight line over the step. Then all of the temperature at its end is known, but for what the power there adds.",
+			laws: ["T = T_{a} + Σ θ_{k}", "τ_{k} · dθ_{k} / dt + θ_{k} = R_{k} · P", "T = T_{0} + Z · P"],
+			rows: rows.concat(row("T_{0}", "what it comes to with no power at the end of the step", carried, "celsius"), row('Z', "what each watt there adds", share, "kelvin_per_watt"), row("T_{1}", "how hot it was at the time point before", before, "celsius"))
 		};
 	}
 

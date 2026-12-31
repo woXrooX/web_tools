@@ -22,7 +22,7 @@
 	(Circuit.probe_label), and what it reads: a voltage probe is a ring; one between two points has a ring with + on its own
 	point and one with − on its reference, joined by a dashed line; a current probe is a ring on its part's lead with an arrow the way
 	the current counts as positive, into the part; a power probe is a diamond in the middle of its part, and one of a motor's shaft
-	(roadmap step 4.9) a diamond on the motor's rim. A selected probe has a second ring. Where each is, its view says.
+	(roadmap step 4.9) or of a chip's temperature a diamond on its rim. A selected probe has a second ring. Where each is, its view says.
 
 	A view whose ground can be light, as a breadboard's white plastic, is cased: its marks have a dark edge, so they read on both.
 
@@ -578,7 +578,7 @@ class Camera {
 			if (values && values.has(probe.id)) {
 				const value = values.get(probe.id);
 				const ground = kind === "voltage" && !probe.reference && compiled && Circuit.probe_node(compiled, probe.x, probe.y) === 0;
-				text += value === null ? "  " + (kind === "voltage" ? Unwired.no_reading(compiled, probe) : "not simulated") : "  " + (typeof value === "string" ? value : Units.readout(value, Circuit.probe_units[kind], 3)) + (ground ? " (ground)" : '');
+				text += value === null ? "  " + Unwired.no_reading(compiled, probe) : "  " + (typeof value === "string" ? value : Units.readout(value, Circuit.probe_units[kind], 3)) + (ground ? " (ground)" : '');
 			}
 			context.font = "600 10.5px " + this.fonts.mono;
 			context.textBaseline = "bottom";
@@ -676,8 +676,8 @@ class Camera {
 	/*
 		Where a probe's pill goes (its text's left end and bottom): beside a voltage probe's ring; for a current probe,
 		off its lead on the side away from the part, so it covers neither, and below a level lead where the part's display is above it
-		(under), and on the left of a standing one where the part's name is on its right (before); under a power probe's diamond, off its part; and for one on a motor's rim (aside, from the motor's middle to it), outside
-		of the motor, those above and below its middle a little apart.
+		(under), and on the left of a standing one where the part's name is on its right (before); under a power probe's diamond, off its part; and for one on a motor's rim or a chip (aside, from the part's middle to it), outside
+		of it, those above and below its middle a little apart.
 	*/
 	static #probe_pill_at(view, context, text, point, kind, { toward, aside, under, before }) {
 		if (kind === "power") return { x: point.x + 10, y: point.y + 22 };

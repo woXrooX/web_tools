@@ -162,7 +162,7 @@ function tests(lookup) {
 				}
 				const powered = low_pass([{ id: "P3", kind: "power", part: "R1" }]);
 				const outcome = run(powered, setup_of(powered, "ac"));
-				checks.push(same("A power", analyses.status(outcome).text.endsWith("P3 · R1 power has no frequency response: only voltages, currents and speeds follow a small signal."), true));
+				checks.push(same("A power", analyses.status(outcome).text.endsWith("P3 · R1 power has no frequency response: only voltages, currents, speeds and temperatures follow a small signal."), true));
 				const drawn = [];
 				for (const list of curve_of(outcome).ys) {
 					let finite = 0;
@@ -651,7 +651,7 @@ function tests(lookup) {
 				checks.push(same("The axis is in volts, the list says in each √Hz", titles, "Noise in each √Hz, volt, V/√Hz, A/√Hz"));
 				checks.push(same("Told of the voltage", plain(facts_of(outcome, 0)), "Over the range 63.07 nV RMS; At the input 4.071 µV RMS; R1, thermal 100 %"));
 				checks.push(same("The cursor at 1 kHz", plain(data.read({ curve: 0, index: 100 }).join("; ")).split("; P2")[0], "Frequency 1.0000 kHz; P1 639.9 pV/√Hz, at the input 4.071 nV/√Hz: R1, thermal 100 %"));
-				checks.push(same("It says what it did", plain(analyses.status(outcome).text).replace(/^.*? in \S+ [mµ]?s\. /, ''), "One source of noise. P3 · R1 power has no noise here: only voltages, currents and speeds follow a small signal."));
+				checks.push(same("It says what it did", plain(analyses.status(outcome).text).replace(/^.*? in \S+ [mµ]?s\. /, ''), "One source of noise. P3 · R1 power has no noise here: only voltages, currents, speeds and temperatures follow a small signal."));
 
 				const referred = curve_of(run(document, Object.assign(copy(setup), { refer: "input" })));
 				let worst = 0;

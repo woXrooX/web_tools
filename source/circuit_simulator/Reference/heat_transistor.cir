@@ -1,0 +1,28 @@
+* An NPN transistor that its own power warms up, by equations: its heat as a circuit, in which 1 V is 1 K and 1 A is 1 W
+V1 1 0 PULSE(12 4 3 10m 10m 1.5 100)
+V2 2 0 DC 0.78
+RC 1 3 100
+RB 2 4 100
+RE 5 0 10
+* The Gummel-Poon model with IS=1e-14 BF=200 BR=4 XTI=3 EG=1.11 XTB=1.5, from 27 C as ngspice scales it: V(6) is the chip's temperature in C, V(7) its thermal voltage, V(8) what IS and V(9) what BF and BR are multiplied by.
+BT 7 0 V=8.617333262145179e-5*(V(6)+273.15)
+BI 8 0 V=exp(((V(6)+273.15)/300.15-1)*1.11/V(7)+3*ln((V(6)+273.15)/300.15))
+BG 9 0 V=exp(1.5*ln((V(6)+273.15)/300.15))
+BC 3 5 I=1e-14*V(8)*(exp(V(4,5)/V(7))-exp(V(4,3)/V(7))-(exp(V(4,3)/V(7))-1)/(4*V(9)))
+BB 4 5 I=1e-14*V(8)*((exp(V(4,5)/V(7))-1)/(200*V(9))+(exp(V(4,3)/V(7))-1)/(4*V(9)))
+* Its power, from time 0 on: into the chip and from there to the air at 27 C through 20 K/W and 20 ms, 60 K/W and 200 ms, and 220 K/W and 2 s.
+BP 0 6 I=(time>0)*1e-14*V(8)*(V(3,5)*(exp(V(4,5)/V(7))-exp(V(4,3)/V(7))-(exp(V(4,3)/V(7))-1)/(4*V(9)))+V(4,5)*((exp(V(4,5)/V(7))-1)/(200*V(9))+(exp(V(4,3)/V(7))-1)/(4*V(9))))
+RT1 6 10 20
+CT1 6 10 1m
+RT2 10 11 60
+CT2 10 11 3.333333333333333m
+RT3 11 12 220
+CT3 11 12 9.090909090909091m
+VA 12 0 DC 27
+.options reltol=1e-5 vntol=1e-9 abstol=1e-14 chgtol=1e-16 gmin=1e-15 trtol=1 temp=27 tnom=27
+.tran 5m 6 0 2m
+.control
+run
+wrdata out.txt v(3) v(5) v(6)
+.endc
+.end

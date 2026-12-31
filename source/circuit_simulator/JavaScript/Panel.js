@@ -47,9 +47,10 @@
 	  measures current with the 34461A); a field with choices is a list.
 	- name: { heading, part, info }: a net label's or power symbol's name. text: { heading, note, info }: a note's text.
 	- replace: { heading, part, types, info }: the types that can take a part's place (Library.replacements).
-	- probes: { heading, choices, info }: probes to add or take off (roadmap step 3.1), a part's voltage, current and
+	- probes: { heading, choices, words, info }: probes to add or take off (roadmap step 3.1), a part's voltage, current and
 	  power or a wire's voltage: each choice { label, fields, matches }, fields the probe a press adds (Circuit.js's
-	  format, without its id), matches which probes on the board it stands for (choice_probes), a press taking them off.
+	  format, without its id), matches which probes on the board it stands for (choice_probes), a press taking them off;
+	  words, whether the buttons are as wide as their labels instead of all alike.
 	- lead: { heading, probe, choices, info }: the lead a current probe clips on, each choice { terminal, label }.
 	- explain: { heading, info }: the button that opens the explanation of what is selected (roadmap step 9.5, ExplainView.js): of a part, or of the net of a wire, a named marker, a jumper, a strip or a probe (explained).
 	- trace: { heading, part, info }: the curve tracer's button for a part of two terminals (Curves.traceable).
@@ -98,13 +99,13 @@ class Panel {
 	static pins_limit = 12;
 
 	// What a probe of each kind is called, in its panel's title (roadmap step 3.1).
-	static probe_kinds = { voltage: "Voltage probe", current: "Current probe", power: "Power probe", speed: "Speed probe", torque: "Torque probe", angle: "Angle probe", asked_angle: "Asked angle probe" };
+	static probe_kinds = { voltage: "Voltage probe", current: "Current probe", power: "Power probe", speed: "Speed probe", torque: "Torque probe", angle: "Angle probe", asked_angle: "Asked angle probe", temperature: "Temperature probe" };
 
 	// The heading of the fold's lines on how a part is drawn on the breadboard; the picker's details use it too.
 	static drawn_heading = "On the breadboard";
 
-	// What a motor's probes are called in the list of what can be probed and in a probe's own panel (roadmap steps 4.9 and 4.11).
-	static #shaft_names = { speed: "Speed", torque: "Torque", angle: "Angle", asked_angle: "Asked for" };
+	// What the probes of what is inside a part (Parts.inner_probes) are called in the list of what can be probed and in a probe's own panel (roadmap steps 4.9 and 4.11).
+	static #inner_names = { speed: "Speed", torque: "Torque", angle: "Angle", asked_angle: "Asked for", temperature: "Temperature" };
 
 	// The panel's own explanations, word for word as the panel gave them before roadmap step 2.9.
 	static #texts = {
@@ -117,6 +118,8 @@ class Panel {
 		probe_torque: "Shows the torque that the motor's current makes, before its friction and its load, on the scope at every time point the engine solves, as the motor's panel reads it: positive the way a current into its + turns it. Tap it with the probe tool to remove it.",
 		probe_angle: "Shows how far the motor's shaft has turned since the start of the run, whole turns included, on the scope at every time point the engine solves: positive the way a current into its + turns it, and a stepper's the way that a current moved from its winding A to B does. Tap it with the probe tool to remove it.",
 		probe_asked_angle: "Shows the angle that the currents in the stepper's two windings ask for, at which they alone would hold its shaft, counted from the start of the run as its angle is. Beside an Angle probe it shows how the shaft swings into each step, and the steps that it loses. Tap it with the probe tool to remove it.",
+		probe_temperature: "Shows how hot the part's chip is, on the scope at every time point the engine solves, as the part's panel reads it: its own power warms it up from the circuit's temperature while Heat is on in the simulation's settings. Tap it with the probe tool to remove it.",
+		chip: " Chip: its temperature, which its own power raises above the circuit's, by its datasheet's thermal resistance.",
 		wire_probe: "A voltage probe on this wire, from ground, its trace on the scope. Press again to take it off. With the probe tool (P), a tap on a wire does the same, and a drag from one point to another probes the voltage between them.",
 		named_net: "Every part with an end on this net, here or by its name. A name joins nets as an ideal wire does; it adds nothing to the circuit.",
 		name: "Every net label and power symbol of this name is one net. Names match exactly: case and spaces count.",
@@ -213,7 +216,8 @@ class Panel {
 	}
 
 	// What a part's readings are, behind the ⓘ of its live section: its nets, and each reading's sign; an instrument's own words for its readings (roadmap step 3.2).
-	static readings_about(part) {
+	static readings_about(part, warm = false) {
+		if (warm) return this.readings_about(part) + this.#texts.chip;
 		const definition = Parts.types[part.type];
 		if (definition.readings) return definition.readings;
 		if (Parts.offsets(part).length === 3) return this.#texts.three_ends;
@@ -384,7 +388,7 @@ class Panel {
 			for (const row of Circuit.live_rows(compiled, part)) rows.push({ label: row.label, read: { reading: part, row: row } });
 			rows.push({ label: "Nets", read: { nets: part } });
 			sections.push({ kind: "damage", part: part }, { kind: "unwired", part: part });
-			sections.push({ kind: "live", heading: "Live", rows: rows, part: part, info: { key: "live", label: "these readings", text: this.readings_about(part) } });
+			sections.push({ kind: "live", heading: "Live", rows: rows, part: part, info: { key: "live", label: "these readings", text: this.readings_about(part, Boolean(compiled && Parts.heat_of(compiled.part_elements.get(part.id)))) } });
 		}
 		if (Blocks.is(part)) sections.push(...this.#block(document, part));
 		for (const field of definition.values)
@@ -392,7 +396,7 @@ class Panel {
 		const values = this.#values([part]);
 		if (values.fields.length || values.state) sections.push(values);
 		if (Breadboard.in_use(document)) sections.push(this.#holes(document, compiled, part));
-		if (!definition.marker) sections.push((Blocks.is(part) && !Parts.is_logic(part)) || part.type === Subcircuits.type ? this.#block_probes(part) : compiled && Circuit.switched(compiled, part.id) ? this.#logic_probes(part) : this.#part_probes(part));
+		if (!definition.marker) sections.push((Blocks.is(part) && !Parts.is_logic(part)) || part.type === Subcircuits.type ? this.#block_probes(part) : compiled && Circuit.switched(compiled, part.id) ? this.#logic_probes(part) : this.#part_probes(document, part));
 		if (Curves.traceable(part)) sections.push({ kind: "trace", heading: "I–V curve", part: part, info: { key: "trace", label: "the I–V curve", text: this.#texts.trace } });
 		if (Blocks.is(part)) sections.push(...this.#levels(document, part));
 		if (GateCells.has(part)) sections.push({ kind: "level", heading: "Runs as", part: part, block: null, choices: Levels.choices(document, part), checks: [], lines: this.#level_lines(document, part, null), info: { key: "level", label: "what it runs as", text: this.#texts.level_gate } });
@@ -579,9 +583,9 @@ class Panel {
 	/*
 		A part's probes (roadmap step 3.1): its voltage, as its readings give it (Voltage, the first end from the other;
 		for three ends, Across, end 3 from end 1), its current, on its first lead (the probe's panel moves the clip), and
-		its power; and a motor's speed, torque and angle (roadmap step 4.9). Each is pressed while such a probe is on the board.
+		its power; a motor's speed, torque and angle (roadmap step 4.9); and the temperature of a chip that warms up. Each is pressed while such a probe is on the board.
 	*/
-	static #part_probes(part) {
+	static #part_probes(document, part) {
 		if (Parts.is_logic(part)) return this.#logic_probes(part);
 		const ends = Parts.terminals(part);
 		const across = Parts.types[part.type].across;
@@ -597,12 +601,14 @@ class Panel {
 		const { motor } = Parts.types[part.type];
 		const names = [];
 		for (const kind of motor || []) {
-			names.push(this.#shaft_names[kind]);
-			choices.push({ label: this.#shaft_names[kind], fields: { kind: kind, part: part.id }, matches: "same" });
+			names.push(this.#inner_names[kind]);
+			choices.push({ label: this.#inner_names[kind], fields: { kind: kind, part: part.id }, matches: "same" });
 		}
+		const warm = Parts.warms_up(part, document.settings);
+		if (warm) choices.push({ label: this.#inner_names.temperature, fields: { kind: "temperature", part: part.id }, matches: "same" });
 		const voltage = across ? across.label + ", " + across.text : three ? "Across, end 3 minus end 1" : "Voltage, " + this.first_terminal(part) + " minus the other end";
-		const text = "Each adds a trace to the scope, read as the live readings above are: " + voltage + "; Current, into the part at a clip on its lead 1, which the probe's panel moves to another lead; Power, absorbed" + (motor ? "; " + names.slice(0, -1).join(", ") + " and " + names[names.length - 1] + ", its shaft's" : '') + ". Press again to take it off. With the probe tool (P), a tap on a part clips a current probe on its nearest lead, and Alt + tap adds its power.";
-		return { kind: "probes", heading: "Probe", choices: choices, info: { key: "probes", label: "probing it", text: text } };
+		const text = "Each adds a trace to the scope, read as the live readings above are: " + voltage + "; Current, into the part at a clip on its lead 1, which the probe's panel moves to another lead; Power, absorbed" + (motor ? "; " + names.slice(0, -1).join(", ") + " and " + names[names.length - 1] + ", its shaft's" : '') + (warm ? "; Temperature, its chip's" : '') + ". Press again to take it off. With the probe tool (P), a tap on a part clips a current probe on its nearest lead, and Alt + tap adds its power.";
+		return { kind: "probes", heading: "Probe", choices: choices, words: warm, info: { key: "probes", label: "probing it", text: text } };
 	}
 
 	// A gate-level part's probes (roadmap step 6.3), and those of a transistor that runs as a switch, which has no current: each pin's net, by the pin's name; of a part with many, such as a splitter, its first.
@@ -630,7 +636,7 @@ class Panel {
 	static #probe(document, compiled, probe) {
 		const kind = probe.kind || "voltage";
 		const key = (point) => (compiled ? Circuit.probe_key(compiled, point[0], point[1]) : null) || Circuit.key(point[0], point[1]);
-		const rows = [{ label: { voltage: "Voltage", current: "Current", power: "Power" }[kind] || this.#shaft_names[kind], read: { probe: probe } }];
+		const rows = [{ label: { voltage: "Voltage", current: "Current", power: "Power" }[kind] || this.#inner_names[kind], read: { probe: probe } }];
 		const info = (text) => ({ key: "live", label: "this probe", text: text });
 		if (kind === "voltage" && probe.reference) {
 			rows.push({ label: "+ net", read: { net: key([probe.x, probe.y]) } }, { label: "− net", read: { net: key(probe.reference) } });

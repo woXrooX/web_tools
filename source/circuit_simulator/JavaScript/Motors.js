@@ -157,6 +157,15 @@ class Winding {
 	noise(engine) {
 		return [{ cause: "thermal", place: '', from: -1, to: this.branch, density: Noise.thermal(engine.temperature, this.#element.resistance), power: 0 }];
 	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element, this.#rotor, this.#value, this.#slope, this.#speed];
+	}
+
+	set privates(values) {
+		[this.#element, this.#rotor, this.#value, this.#slope, this.#speed] = values;
+	}
 }
 
 /*
@@ -470,6 +479,15 @@ class Rotor {
 		return { voltage: this.angle, current: torque * this.#element.constant, currents: [], power: 0, second: engine.solution[this.unknown] / this.#element.constant };
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element, this.#direction, this.#accepted_angle, this.#grown, this.#earlier, this.#held, this.#capacitance, this.#friction, this.#weight, this.#detent, this.#resolution, this.#torque, this.#currents, this.#shares, this.#speed, this.#slope];
+	}
+
+	set privates(values) {
+		[this.#element, this.#direction, this.#accepted_angle, this.#grown, this.#earlier, this.#held, this.#capacitance, this.#friction, this.#weight, this.#detent, this.#resolution, this.#torque, this.#currents, this.#shares, this.#speed, this.#slope] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -599,6 +617,15 @@ class Field {
 		let heat = 0;
 		for (const winding of this.#rotor.windings) heat += winding.resistance * engine.solution[winding.branch] ** 2;
 		return { voltage: this.#asked(engine), current: Math.hypot(a, b), currents: [], power: 0, second: heat };
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#element, this.#rotor, this.#angle];
+	}
+
+	set privates(values) {
+		[this.#element, this.#rotor, this.#angle] = values;
 	}
 
 

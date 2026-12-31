@@ -24,8 +24,8 @@ class Contention {
 	/////////// APIs
 
 	/*
-		What the page says of those that a snapshot tells of (Logic.take_conflicts), one for each two, whatever wires they drive: [{ key, message, elements, amperes, bound, limit }]. elements: the two, as
-		they are named (see the header); amperes: the most of its wires, or null where nobody knows; bound: whether a real pair may have less (see the header); limit: { family, amperes }, the least that an
+		What the page says of those that a snapshot tells of (Logic.take_conflicts), one for each two, whatever wires they drive: [{ key, message, elements, since, amperes, bound, limit }]. elements: the two, as
+		they are named (see the header); since: when it began, in seconds; amperes: the most of its wires, or null where nobody knows; bound: whether a real pair may have less (see the header); limit: { family, amperes }, the least that an
 		output of one of the two may carry by its family's absolute maximum ratings, or null. compiled: Circuit.compile's; snapshot: Simulation.js's, or null for a circuit without voltages.
 	*/
 	static told(compiled, conflicts, snapshot = null) {
@@ -52,7 +52,7 @@ class Contention {
 			// In the order in which the sentence has them: first the one at 1, where one of them is on every wire.
 			const highs = new Set(pair.wires.values());
 			if (highs.size === 1 && !highs.has(pair.names[0])) pair.names.reverse();
-			list.push({ key: "contention " + key, message: this.#sentences(pair), elements: pair.names, amperes: pair.amperes, bound: pair.bound, limit: pair.limit });
+			list.push({ key: "contention " + key, message: this.#sentences(pair), elements: pair.names, since: pair.since, amperes: pair.amperes, bound: pair.bound, limit: pair.limit });
 		}
 		return list;
 	}

@@ -41,6 +41,7 @@
 	How many there are of something (roadmap step 8.2; count), as points or runs, is read as any number, 1k too, and written out in full: 1000.
 	Read aloud (roadmap step 9.7; words), a value has its unit in full, as a screen reader may spell mA or leave Ω out: 15.8 mA is "15.8 milliamperes", 1 kΩ "1 kilohm", -5 V "minus 5 volts" (the names are the SI Brochure's; kilohm and megohm lose a vowel, NIST SP 811, 9.3).
 	A MOSFET's channel (roadmap step 9.5) conducts so many amperes for each volt squared, A/V², and its current grows by so much for each volt, V⁻¹, which takes no prefix, as mV⁻¹ would be 1000 V⁻¹ (SI Brochure, 3): both are only written, never read.
+	A chip that warms up (Heat.js) has a thermal resistance, K/W, and in the solver's equations its temperature and the others stand for each other in A/K, V/K, K/V and K/A: these are only written, never read, and those in kelvins take no prefix.
 	A number on a bus (roadmap step 6.3; word) takes none either and is written out in full, 65535 and not 65.535 k. read
 	takes it in decimal, in hexadecimal after 0x and in binary after 0b, as JavaScript writes them (ECMA-262, Numeric
 	Literals): 165, 0xA5, 0b10100101.
@@ -52,10 +53,10 @@ class Units {
 	/////////// Variables
 
 	// Symbols of the units this tool uses, by name.
-	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', volt_second: "V·s", meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", newton_meter: "N·m", gram_square_centimeter: "g·cm²", rpm: "rpm", degree: '°', decibel: "dB", ampere_per_volt_squared: "A/V²", per_volt: "V⁻¹", volt_density: "V/√Hz", ampere_density: "A/√Hz", rpm_density: "rpm/√Hz", none: '', count: '', logic: '', word: '' };
+	static symbols = { ohm: 'Ω', farad: 'F', henry: 'H', volt: 'V', ampere: 'A', second: 's', hertz: "Hz", watt: 'W', kelvin: 'K', siemens: 'S', coulomb: 'C', joule: 'J', volt_second: "V·s", meter: 'm', percent: '%', celsius: "°C", ppm_per_kelvin: "ppm/K", ppm_per_kelvin_squared: "ppm/K²", newton_meter: "N·m", gram_square_centimeter: "g·cm²", rpm: "rpm", degree: '°', decibel: "dB", ampere_per_volt_squared: "A/V²", per_volt: "V⁻¹", ampere_per_kelvin: "A/K", volt_per_kelvin: "V/K", kelvin_per_volt: "K/V", kelvin_per_ampere: "K/A", kelvin_per_watt: "K/W", volt_density: "V/√Hz", ampere_density: "A/√Hz", rpm_density: "rpm/√Hz", celsius_density: "K/√Hz", none: '', count: '', logic: '', word: '' };
 
 	// Units that take no SI prefix (see the header): written as plain decimals.
-	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "rpm", "rpm_density", "degree", "decibel", "per_volt", "logic", "word", "ratio"]);
+	static #plain = new Set(["percent", "celsius", "ppm_per_kelvin", "ppm_per_kelvin_squared", "rpm", "rpm_density", "degree", "decibel", "per_volt", "kelvin_per_volt", "kelvin_per_ampere", "kelvin_per_watt", "logic", "word", "ratio"]);
 
 	static #prefixes = [
 		{ symbol: 'Q', power: 30 },
@@ -143,9 +144,15 @@ class Units {
 		decibel: ["decibel", "decibels"],
 		ampere_per_volt_squared: ["ampere per volt squared", "amperes per volt squared"],
 		per_volt: ["per volt", "per volt"],
+		ampere_per_kelvin: ["ampere per kelvin", "amperes per kelvin"],
+		volt_per_kelvin: ["volt per kelvin", "volts per kelvin"],
+		kelvin_per_volt: ["kelvin per volt", "kelvins per volt"],
+		kelvin_per_ampere: ["kelvin per ampere", "kelvins per ampere"],
+		kelvin_per_watt: ["kelvin per watt", "kelvins per watt"],
 		volt_density: ["volt per root hertz", "volts per root hertz"],
 		ampere_density: ["ampere per root hertz", "amperes per root hertz"],
-		rpm_density: ["turn per minute per root hertz", "turns per minute per root hertz"]
+		rpm_density: ["turn per minute per root hertz", "turns per minute per root hertz"],
+		celsius_density: ["kelvin per root hertz", "kelvins per root hertz"]
 	};
 	static #spoken_prefixes = { Q: "quetta", R: "ronna", Y: "yotta", Z: "zetta", E: "exa", P: "peta", T: "tera", G: "giga", M: "mega", k: "kilo", m: "milli", µ: "micro", n: "nano", p: "pico", f: "femto", a: "atto", z: "zepto", y: "yocto", r: "ronto", q: "quecto" };
 	// A value in a text: what is before it, its number, its prefix and its unit's symbol, the longest that is there, with a space before them but for degrees.

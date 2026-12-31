@@ -57,7 +57,7 @@ class Breakpoints {
 	#points = [];
 	#aim = null;
 	#signals = [];
-	// Of each memory its lanes, { width, values, unknowns, written, inputs, base }: what Logic.note_memory gives, and how many of the words written were taken off that list so far.
+	// Of each memory its lanes, { id, name, width, base, values, unknowns, written, inputs }: what Logic.note_memory gives, and how many of the words written were taken off that list so far.
 	#memories = [];
 	#engine = null;
 	#rows = [];
@@ -82,7 +82,7 @@ class Breakpoints {
 			const list = [];
 			for (const { id, name, width } of lanes) {
 				const memory = coupling ? coupling.logic.note_memory(id, name) : null;
-				if (memory) list.push(Object.assign({ width: width, base: 0 }, memory));
+				if (memory) list.push(Object.assign({ id: id, name: name, width: width, base: 0 }, memory));
 			}
 			this.#memories.push(list);
 		}
@@ -119,19 +119,36 @@ class Breakpoints {
 		return nets;
 	}
 
-	// Where the present run is to go, a goal by its id, or null for one that ends elsewhere. begins: whether it begins now, so that what is so at this moment has not become so.
-	aim(id, begins) {
+	// Where the present run is to go, a goal by its id, or null for one that ends elsewhere. begins: whether it begins now, so that what is so at this moment has not become so. from: others of the same plan with which it began, at the place where these have come to, or null.
+	aim(id, begins, from = null) {
 		this.#aim = id;
-		if (!begins) return;
-		for (const point of this.#points)
-			if (point.goal && point.id === id) point.was = this.#holds(point);
+		for (const [index, point] of this.#points.entries()) {
+			if (!point.goal || point.id !== id) continue;
+			if (begins) point.was = this.#holds(point);
+			if (!from) continue;
+			const { was, pins } = from.#points[index];
+			point.was = was;
+			for (const [at, { last }] of pins.entries()) point.pins[at].last = last;
+		}
+	}
+
+	/*
+		The run is again what it was at another place (Past.js), which is where these breakpoints are too: the words that were written since the clock's last edge are in the lists there. Those for any moment have looked at them
+		as they were written.
+	*/
+	attach() {
+		for (const lanes of this.#memories)
+			for (const lane of lanes) Object.assign(lane, { base: 0 }, this.#engine.coupling.logic.note_memory(lane.id, lane.name));
+		for (const { always, pins } of this.#points)
+			for (const { memory, seen } of pins)
+				for (const lane of seen.keys()) seen[lane] = always ? this.#memories[memory][lane].written.length : 0;
 	}
 
 	/*
 		The clock's edge comes, while every net still has what it had: a row of the trace, and the ids of the breakpoints that became true, or null. count: which one it is; rested: how long the logic took to come to
-		rest after the last rise and fall, { high, low }, in seconds or null; energy: in joules, or null.
+		rest after the last rise and fall, { high, low }, in seconds or null; energy: in joules, or null. counts: false where the run only goes by what was shown already (Simulation.js, #sees): then none stops it, and a goal is not asked.
 	*/
-	edge(time, count, rested, energy) {
+	edge(time, count, rested, energy, counts = true) {
 		const given = (value) => value === null ? NaN : value;
 		if (this.#count >= Breakpoints.most) {
 			this.#rows.splice(0, this.#rows.length / 2);
@@ -154,23 +171,23 @@ class Breakpoints {
 			if (held) this.#rows.push(this.#held_by(bits));
 		}
 		for (const [place, lanes] of this.#memories.entries()) this.#note_writes(place, lanes, count);
-		const hits = this.#ask(false);
+		const hits = this.#ask(false, counts);
 		// Those for any moment have looked at them as they were written.
 		for (const lanes of this.#memories)
 			for (const lane of lanes) this.#forget_writes(lane, lane.written.length);
 		return hits;
 	}
 
-	// All that happens at a moment has: the ids of the breakpoints for any moment that became true, or null.
-	moment() {
-		return this.#ask(true);
+	// All that happens at a moment has: the ids of the breakpoints for any moment that became true, or null. counts: as edge has it.
+	moment(counts = true) {
+		return this.#ask(true, counts);
 	}
 
 	// The analog engine accepted a time point: what those with a voltage read from now on. The same answer.
-	sample() {
+	sample(counts = true) {
 		if (!this.#volts.size) return null;
 		this.#take_volts();
-		return this.#ask(true);
+		return this.#ask(true, counts);
 	}
 
 	// What was noted since the last time (see the header).
@@ -233,15 +250,15 @@ class Breakpoints {
 	}
 
 	// The breakpoints of a kind that became true, by their ids, or null.
-	#ask(always) {
+	#ask(always, counts) {
 		const hits = [];
 		for (const point of this.#points) {
-			if (point.always !== always || (point.goal && point.id !== this.#aim)) continue;
+			if (point.always !== always || (point.goal && (point.id !== this.#aim || !counts))) continue;
 			const holds = this.#holds(point);
 			if (holds && (!point.was || point.repeats)) hits.push(point.id);
 			point.was = holds;
 		}
-		return hits.length ? hits : null;
+		return hits.length && counts ? hits : null;
 	}
 
 	// Whether a condition is true now. One that nobody knows is not.

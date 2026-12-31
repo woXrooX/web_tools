@@ -5,7 +5,7 @@
 
 	The equations. Around the operating point every unknown is its DC value plus the real part of X e^(st), with s = jω,
 	and what is left of the circuit's equations is (G + s C + D / s) X = B (L. W. Nagel, SPICE2, ERL M520, 1975).
-	Engine.small_signal gives G, C and D, made of the devices' own tangents. A transmission line (roadmap step 8.6) adds e^(−s delay) times what leaves its other end. B is the one source that is driven, with 1 V
+	Engine.small_signal gives G, C and D, made of the devices' own tangents. A transmission line (roadmap step 8.6) adds e^(−s delay) times what leaves its other end, and a part that warms up (Heat.js) what its stages make of its power. B is the one source that is driven, with 1 V
 	or 1 A at a phase of 0°, every other source at 0: so what a probe reads is the transfer function from that source to it.
 	The solve. n complex equations are solved as 2 n real ones, [Re −Im; Im Re] times the real parts and then the
 	imaginary parts (D. Day, M. A. Heroux, Solving complex-valued linear systems via equivalent real formulations, SIAM
@@ -16,8 +16,8 @@
 	a voltage or current source, or a supply, whose voltage is driven while it holds its voltage and its current while it
 	holds its current. A voltage source with a resistance is driven behind it. frequencies: in Hz, each more than 0, rising.
 	probes: [{ id, terms }], what each reads (Circuit.probe_terms). A term reads a node's voltage, the current into an
-	element's terminal or a rotor's speed; anything else of an element, its power among them, is no straight line of the
-	signal, so such a probe reads nothing (NaN; linear).
+	element's terminal, a rotor's speed or a chip's temperature; anything else of an element, its power among them, is no
+	straight line of the signal, so such a probe reads nothing (NaN; linear).
 
 	The adjoint (roadmap step 8.4, Noise.js): with adjoint, the constructor readies the transposed equations instead, and solve_adjoint puts what
 	a probe reads on their right-hand side. If A x = b and the probe reads g x, then g x = y b with y solving A^T y = g: so one solve gives what the probe
@@ -84,7 +84,7 @@ class SmallSignal {
 		for (const term of terms) {
 			if (term.node !== undefined || term.sign === 0) continue;
 			const { kind } = elements[term.element];
-			if (kind === "rotor" ? term.quantity !== "second" : this.terminal(kind, term.quantity) < 0) return false;
+			if (kind === "rotor" || kind === "heat" ? term.quantity !== "second" : this.terminal(kind, term.quantity) < 0) return false;
 		}
 		return true;
 	}
@@ -223,10 +223,14 @@ class SmallSignal {
 		return this.#matrix.solve(this.#wanted, this.solution, true, again) === null;
 	}
 
-	// How large, squared, what the adjoint's probe reads is for each 1 that enters the equation of row to and leaves that of row from; -1 is ground, or none.
-	gain(from, to) {
-		const real = this.#entered(to, 0) - this.#entered(from, 0);
-		const imaginary = this.#entered(to, this.#size) - this.#entered(from, this.#size);
+	// How large, squared, what the adjoint's probe reads is for each 1 that enters the equation of row to and leaves that of row from; -1 is ground, or none. warms: the equation of a part's temperature that such a 1 enters too, and how often, { row, by }, or null (Heat.warms).
+	gain(from, to, warms) {
+		let real = this.#entered(to, 0) - this.#entered(from, 0);
+		let imaginary = this.#entered(to, this.#size) - this.#entered(from, this.#size);
+		if (warms !== null) {
+			real += warms.by * this.#entered(warms.row, 0);
+			imaginary += warms.by * this.#entered(warms.row, this.#size);
+		}
 		return real * real + imaginary * imaginary;
 	}
 
@@ -292,7 +296,7 @@ class SmallSignal {
 		Puts an ammeter, a source of 0 V, before every terminal whose current a probe reads, where the element has no branch
 		current of its own that is this one: so the current is an unknown of the equations. The netlist, a copy, gets the
 		meters after its own elements. Returns each probe's terms: { node, sign }, { branch, sign } (the id of the element
-		whose branch current it is), { rotor, sign }; or null for a probe that has no small signal.
+		whose branch current it is, or whose temperature), { rotor, sign }; or null for a probe that has no small signal.
 	*/
 	#meter(netlist, probes) {
 		const ids = new Map();
@@ -312,6 +316,10 @@ class SmallSignal {
 				const own = netlist.elements[term.element];
 				if (own.kind === "rotor") {
 					found.push({ rotor: own.id, sign: term.sign });
+					continue;
+				}
+				if (own.kind === "heat") {
+					found.push({ branch: own.id, sign: term.sign });
 					continue;
 				}
 				const element = own.kind === "body" ? ids.get(own.of) : own;
@@ -373,7 +381,7 @@ class SmallSignal {
 
 	// The matrix of twice the size, or its transpose, with an entry wherever the equations ever have one (see the header).
 	#shape() {
-		const { size, starts, rows, constant, rates, sums, delays } = this.#equations;
+		const { size, starts, rows, constant, rates, sums, responses } = this.#equations;
 		const entry_rows = [];
 		const entry_columns = [];
 		for (let column = 0; column < size; column++) {
@@ -388,7 +396,7 @@ class SmallSignal {
 				}
 			}
 		}
-		for (const { row, column } of delays) {
+		for (const { row, column } of responses) {
 			entry_rows.push(row, row + size, row + size, row);
 			entry_columns.push(column, column + size, column, column + size);
 		}
@@ -398,7 +406,7 @@ class SmallSignal {
 	// The equations' values at a frequency, into the matrix: at s = jω a rate is jω times its amount, and a sum over time 1 / jω = −j / ω of what it sums.
 	#load(matrix, frequency) {
 		const omega = 2 * Math.PI * frequency;
-		const { size, starts, rows, constant, rates, sums, delays } = this.#equations;
+		const { size, starts, rows, constant, rates, sums, responses } = this.#equations;
 		const adjoint = this.#adjoint;
 		matrix.clear();
 		for (let place = 0; place < size; place++) {
@@ -416,9 +424,8 @@ class SmallSignal {
 				matrix.add(row, column + size, adjoint ? imaginary : -imaginary);
 			}
 		}
-		for (const { row: to, column: from, value, delay } of delays) {
-			const real = value * Math.cos(omega * delay);
-			const imaginary = -value * Math.sin(omega * delay);
+		for (const { row: to, column: from, at } of responses) {
+			const [real, imaginary] = at(omega);
 			const row = adjoint ? from : to;
 			const column = adjoint ? to : from;
 			matrix.add(row, column, real);

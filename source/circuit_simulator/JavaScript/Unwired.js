@@ -146,8 +146,10 @@ class Unwired {
 		return compiled.idle || this.problems(compiled).nets.has(group) ? "not simulated" : "not connected";
 	}
 
-	// The same of a voltage probe that reads nothing, by the first of its points that has no voltage. compiled: that of its sheet, or null for none.
+	// What a probe that reads nothing says: a voltage probe that of the first of its points that has no voltage; one of a chip's temperature that the part does not warm up, where it is simulated (Parts.warms_up). compiled: that of its sheet, or null for none.
 	static no_reading(compiled, probe) {
+		const { kind = "voltage", part } = probe;
+		if (kind !== "voltage") return kind === "temperature" && compiled && compiled.part_elements.has(part) ? "does not warm up" : "not simulated";
 		for (const point of compiled ? [[probe.x, probe.y], probe.reference] : []) {
 			const key = point ? Circuit.probe_key(compiled, point[0], point[1]) : null;
 			if (key !== null && compiled.node_of.get(key) < 0) return this.no_voltage(compiled, compiled.group_of.get(key));

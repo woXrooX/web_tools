@@ -33,7 +33,7 @@
 	(Parts.types[type].leads), with the current into that terminal.
 
 	Probes (roadmap step 3.1; Camera.js draws them): a voltage probe is on its grid point, a current probe on its part's lead
-	(Parts.lead_clip), a power probe in the middle of its part (Parts.middle), one of a motor's shaft on its rim (Circuit.shaft_place). probe_at finds each where it is drawn, either
+	(Parts.lead_clip), a power probe in the middle of its part (Parts.middle), one of a motor's shaft on its rim and one of a chip's temperature as far out (Circuit.inner_place). probe_at finds each where it is drawn, either
 	end of a probe between two points. With the probe tool, the editor's preview shows where a drag would put a probe
 	between two points (between) and the lead a tap would clip a current probe on (clip), or the end whose voltage it would read (target).
 

@@ -54,8 +54,9 @@ class Terms {
 	starts = null;
 
 	#count = 0;
-	// What was declared, in that order: the device, by its place in the netlist; the entry, with column -1 for the right-hand side; the term, and 1 or -1, what it counts there.
+	// What was declared, in that order: the device, by its place in the netlist; the entry, with column -1 for the right-hand side; the term, and 1 or -1, what it counts there. And by device, as far as someone asked for it (declared).
 	#declared = [];
+	#sorted = { by_device: new Map(), count: 0 };
 	// The list: where each addition goes in the equations' numbers (Sparse.sums), its entry, its term and its sign.
 	#slots = null;
 	#rows = null;
@@ -86,6 +87,17 @@ class Terms {
 		if (row >= 0) this.#declared.push({ device: device, row: row, column: column, term: term, sign: sign });
 	}
 
+	// What one device has declared so far, before there is a list: its additions, [{ row, column }], in their order.
+	declared(device) {
+		const { by_device } = this.#sorted;
+		for (; this.#sorted.count < this.#declared.length; this.#sorted.count++) {
+			const addition = this.#declared[this.#sorted.count];
+			if (!by_device.has(addition.device)) by_device.set(addition.device, []);
+			by_device.get(addition.device).push(addition);
+		}
+		return by_device.get(device) || [];
+	}
+
 	// The list, once every device has declared what it adds: in the devices' order, and for each in its own. matrix: Sparse or Matrix, with the entries reserved.
 	lay_out(device_count, matrix) {
 		const starts = new Int32Array(device_count + 1);
@@ -108,6 +120,7 @@ class Terms {
 		}
 		this.starts = starts;
 		this.#declared = [];
+		this.#sorted = null;
 	}
 
 	// The equation of each addition.
@@ -132,6 +145,12 @@ class Terms {
 	// The equations and the unknowns of one device's additions, -1 for a right-hand side.
 	of(device) {
 		return { rows: this.#rows.subarray(this.starts[device], this.starts[device + 1]), columns: this.#columns.subarray(this.starts[device], this.starts[device + 1]) };
+	}
+
+	// What each of one device's additions is now, in the order of declared, into amounts.
+	amounts(device, amounts) {
+		const start = this.starts[device];
+		for (let at = start; at < this.starts[device + 1]; at++) amounts[at - start] = this.#signs[at] * this.values[this.#places[at]];
 	}
 
 	/*
@@ -182,5 +201,14 @@ class Terms {
 			if (this.#columns[at] < 0) notes.source(this.#rows[at], value);
 			else notes.entry(this.#rows[at], this.#columns[at], value);
 		}
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#count, this.#declared, this.#sorted, this.#slots, this.#rows, this.#columns, this.#places, this.#signs];
+	}
+
+	set privates(values) {
+		[this.#count, this.#declared, this.#sorted, this.#slots, this.#rows, this.#columns, this.#places, this.#signs] = values;
 	}
 }

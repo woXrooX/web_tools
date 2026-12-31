@@ -15,6 +15,7 @@
 	(roadmap step 4.2) names its file in Vendor.js and the subcircuit in it, which Spice.js reads; no number of it is here. changes: what this tool changes in that
 	subcircuit, lines by the name of the file's line that each stands in place of, and in about what the tool says of them; the file stays as its maker wrote it.
 	Each vendor part states its model's licence (roadmap step 4.1): a file is copied here only when its terms allow it.
+	A card's thermal, for a part that its own power warms up, is its datasheet's resistance from the chip to the air, max, the highest temperature that the chip stands, in °C, and paths, the way out: parts of that resistance, each with how fast it warms up (heating).
 	A card's ratings are its datasheet's absolute maximum ratings; a part past one is damaged (roadmap step 5.3, Parts.limits). A rating of pulses
 	names the period it holds over, peak_period in seconds, as its peak_condition says.
 
@@ -59,6 +60,72 @@ class Models {
 		the channel's noise (roadmap step 8.4); NLEV 2 is ngspice's own choice of a formula, where other SPICEs start with another.
 	*/
 	static mos_defaults = { type: "NMOS", vto: 0, kp: null, uo: 600, gamma: 0, phi: 0.6, lambda: 0, rd: 0, rs: 0, is: 1e-14, pb: 0.8, mj: 0.5, fc: 0.5, cbd: 0, cbs: 0, cgso: 0, cgdo: 0, cgbo: 0, tox: null, ld: 0, w: 1e-4, l: 1e-4, tnom: null, kf: 0, af: 1, nlev: 2, gdsnoi: 1 };
+
+	/*
+		How a chip in its package warms up from its own power (Heat.js), for the cards whose thermal names one of these in its paths. stages: the share that each has of the whole resistance, and its time constant in seconds, fitted through the
+		curve of transient thermal impedance, for a single pulse, that a maker measured in such a package and drew in the datasheet named; the shares are 1 together. off: how far they are from that curve at most, as a fraction of it, between the
+		two times of seconds, in which the curve was drawn. Before the first of these what a chip has warmed up by is more than here: no curve shows it.
+
+		Most of the parts here have a datasheet that gives only the whole resistance, so the curve of another part in the same package stands for how fast they warm up. From a tenth of a second on that is the package and the air around it, which are
+		the same for every chip; the moments before are the chip's own, whose size differs: of two parts of one maker in the E-line package, the ZTX690B here and the ZVN4310A, the shares are within 15 % of each other from 0.2 s on, and up to 45 %
+		apart before. estimate: what no curve was found for, and how it is made up then; the interface says so.
+	*/
+	static heating = {
+		to_92: {
+			name: "TO-92",
+			source: "Fairchild Semiconductor datasheet BS170/MMBF170, BS170 Rev. C, 1997: figure 15, TO-92, BS170 transient thermal response curve, 150 °C/W from junction to ambient",
+			stages: [[0.0101, 50e-6], [0.0242, 720e-6], [0.0493, 7.5e-3], [0.101, 0.139], [0.1929, 1.94], [0.6225, 31.1]],
+			off: 0.025,
+			seconds: [1e-4, 100]
+		},
+		e_line: {
+			name: "E-line, TO-92 compatible",
+			source: "Zetex datasheet ZTX690B, issue 1, May 1994, https://www.diodes.com/assets/Datasheets/ZTX690B.pdf: transient thermal resistance, 175 °C/W from junction to ambient",
+			stages: [[0.0204, 1.43e-3], [0.0342, 15.4e-3], [0.4984, 3.1], [0.447, 26.8]],
+			off: 0.042,
+			seconds: [3e-4, 150]
+		},
+		do_41: {
+			name: "DO-41",
+			source: "Vishay General Semiconductor datasheet 1N5817 to 1N5819, document 88525, 13 August 2013: figure 7, typical transient thermal impedance, 50 °C/W from junction to ambient",
+			stages: [[0.0217, 4.5e-3], [0.0577, 39.5e-3], [0.372, 0.501], [0.333, 4.73], [0.2156, 56.2]],
+			off: 0.02,
+			seconds: [0.01, 97]
+		},
+		dip: {
+			name: "plastic dual in-line package",
+			source: "Texas Instruments datasheet TPIC6A259, SLIS004B, September 1995, https://www.ti.com/lit/ds/symlink/tpic6a259.pdf: figure 12, NE package transient thermal impedance vs on time, 50 °C/W from junction to ambient",
+			stages: [[0.0044, 0.435e-3], [0.0051, 6.31e-3], [0.0155, 82.7e-3], [0.4346, 8.39], [0.5404, 94.3]],
+			off: 0.036,
+			seconds: [1e-3, 964]
+		},
+		to_220_case: {
+			name: "TO-220, from the chip to its tab",
+			source: "Intersil datasheet IRF510, file number 1573.3, June 1999: figure 3, normalized maximum transient thermal impedance, 3.5 °C/W from junction to case",
+			stages: [[0.0148, 9.5e-6], [0.0581, 184e-6], [0.3774, 3.97e-3], [0.5497, 60.8e-3]],
+			off: 0.028,
+			seconds: [1e-5, 10]
+		},
+		to_220_air: {
+			name: "TO-220, from its tab to the air",
+			source: "Diodes Incorporated datasheet DMG9N65CT, DS35619 Rev. 10-4: figure 10, transient thermal resistance, 57 °C/W from junction to ambient",
+			stages: [[0.0997, 0.68], [0.4977, 14.5], [0.4026, 93.9]],
+			off: 0.06,
+			seconds: [0.2, 300]
+		},
+		to_18_case: {
+			name: "TO-18, from the chip to its can",
+			source: "None drawn: the four fastest stages of the TO-92's curve",
+			stages: [[0.0547, 50e-6], [0.1311, 720e-6], [0.2671, 7.5e-3], [0.5471, 0.139]],
+			estimate: "a chip of a TO-92's size in it"
+		},
+		to_18_air: {
+			name: "TO-18, from its can to the air",
+			source: "Texas Instruments datasheet LM35, SNIS159H, December 2017: figures 1 and 2, a TO-46 can in still air has 350 °C/W, 24 of them within it, and a time constant of 34 s; so the can holds 34 s / 326 °C/W, taken for the TO-18's too",
+			stages: [[1, 22.6]],
+			estimate: "a can that holds as much heat as a TO-46's"
+		}
+	};
 
 	static diodes = {
 		"1N4148": {
@@ -310,6 +377,11 @@ class Models {
 				surge_condition: "one 8.3 ms half sine wave",
 				reverse_voltage: 50
 			},
+			thermal: {
+				source: "Same datasheet: typical thermal resistance from junction to ambient, 100 K/W",
+				max: 150,
+				paths: [{ resistance: 100, body: "do_41" }]
+			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −65 °C to +150 °C",
 				test: 25,
@@ -334,6 +406,11 @@ class Models {
 				surge_forward_current: 25,
 				surge_condition: "one 8.3 ms half sine wave",
 				reverse_voltage: 20
+			},
+			thermal: {
+				source: "Same datasheet: typical thermal resistance from junction to ambient, 50 °C/W",
+				max: 125,
+				paths: [{ resistance: 50, body: "do_41" }]
 			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −65 °C to +125 °C",
@@ -361,7 +438,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: one diode for its forward direction, and for its Zener direction another in series with 3.69 V, which together drop 5.1 V at the datasheet's 49 mA.",
 				"So its knee is a diode's: below a milliampere it conducts less, and more steeply, than a real 5.1 V Zener, whose datasheet allows 550 Ω at 1 mA.",
-				"Its Zener voltage falls as it warms, as the second diode's does; the datasheet gives −0.01 to +0.04 %/°C, about none. Not modeled: spread (±5 %), self-heating, damage, and the noise that its breakdown makes beyond a junction's own, 2qI."
+				"Its Zener voltage falls as it warms, as the second diode's does; the datasheet gives −0.01 to +0.04 %/°C, about none. Not modeled: spread (±5 %), damage, the noise that its breakdown makes beyond a junction's own, 2qI, and how its own power warms it up: the datasheet's 5.1 V are those of a diode that has warmed up already, and with this model's fall they would be too few."
 			],
 			ratings: {
 				source: "Diodes Incorporated datasheet 1N4728A to 1N4761A, DS18007 Rev. 20-4: maximum ratings at 25 °C ambient, https://www.diodes.com/assets/Datasheets/ds18007.pdf",
@@ -401,6 +478,11 @@ class Models {
 				collector_current: 0.2,
 				power: 0.625
 			},
+			thermal: {
+				source: "Same datasheet: thermal resistance from junction to ambient of the TO-92 part, 200 °C/W",
+				max: 150,
+				paths: [{ resistance: 200, body: "to_92" }]
+			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise noted; operating and storage junction temperature −55 to +150 °C",
 				test: 25,
@@ -425,6 +507,11 @@ class Models {
 				collector_current: 0.2,
 				power: 0.625
 			},
+			thermal: {
+				source: "Same datasheet: thermal resistance from junction to ambient of the TO-92 part, 200 °C/W",
+				max: 150,
+				paths: [{ resistance: 200, body: "to_92" }]
+			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise noted; operating and storage junction temperature −55 to +150 °C",
 				test: 25,
@@ -448,6 +535,11 @@ class Models {
 				emitter_base_voltage: 6,
 				collector_current: 0.8,
 				power: 0.5
+			},
+			thermal: {
+				source: "Same STMicroelectronics datasheet: thermal resistance of the TO-18 part from junction to ambient at most 300 °C/W, 83.3 °C/W of it to the case",
+				max: 175,
+				paths: [{ resistance: 83.3, body: "to_18_case" }, { resistance: 216.7, body: "to_18_air" }]
 			},
 			temperature: {
 				source: "Same STMicroelectronics datasheet: electrical characteristics at 25 °C case unless otherwise specified; junction temperature at most 175 °C, storage −65 to +200 °C",
@@ -488,7 +580,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 23.5 pF from gate to source and 4.5 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -498,6 +590,11 @@ class Models {
 				drain_current: 0.2,
 				pulsed_drain_current: 0.5,
 				power: 0.4
+			},
+			thermal: {
+				source: "Same datasheet: 400 mW at 25 °C ambient, at which its junction has 150 °C, so (150 °C − 25 °C) / 0.4 W",
+				max: 150,
+				paths: [{ resistance: 312.5, body: "to_92" }]
 			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise stated; operating and storage temperature −55 to +150 °C",
@@ -529,7 +626,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 28 pF from gate to source and 3 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -539,6 +636,11 @@ class Models {
 				drain_current: 0.27,
 				pulsed_drain_current: 3,
 				power: 0.625
+			},
+			thermal: {
+				source: "Same datasheet: 625 mW at 25 °C ambient, at which its junction has 150 °C, so (150 °C − 25 °C) / 0.625 W",
+				max: 150,
+				paths: [{ resistance: 200, body: "e_line" }]
 			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −55 to +150 °C",
@@ -570,7 +672,7 @@ class Models {
 			about: [
 				"Its maker's subcircuit, written out here: a level 1 MOSFET (Shichman and Hodges, 1968, as ngspice computes it) with its series resistances, its gate's resistance, the drain's leakage and the body diode. It has no weak inversion: below its threshold only the leakage flows.",
 				"Its gate's charge is two fixed capacitors, 47 pF from gate to source and 10 pF from drain to gate, as its maker modeled it. A real one's gate-drain capacitance falls as the drain rises, so switching times are an approximation, the datasheet's curves the truth.",
-				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, self-heating, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
+				"Not modeled: breakdown past its drain-source voltage (the tool shows it damaged instead), a gate destroyed by its voltage or by static electricity, 1/f noise, the noise of its channel while it is fully on (SPICE's formula is for a channel in saturation), and spread from part to part: a real one's threshold can differ by a volt.",
 				"Its parameters hold at SPICE's nominal temperature, 27 °C, as its maker names none. At another, its transconductance falls as T^-1.5 and its threshold moves with the junctions' potentials, as ngspice scales a level 1 MOSFET."
 			],
 			ratings: {
@@ -580,6 +682,11 @@ class Models {
 				drain_current: 0.23,
 				pulsed_drain_current: 3,
 				power: 0.7
+			},
+			thermal: {
+				source: "Same datasheet: 700 mW at 25 °C ambient, at which its junction has 150 °C, so (150 °C − 25 °C) / 0.7 W",
+				max: 150,
+				paths: [{ resistance: 178.6, body: "e_line" }]
 			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient unless otherwise specified; operating and storage temperature −55 to +150 °C",
@@ -999,7 +1106,7 @@ class Models {
 		Chips (roadmap steps 4.7, 4.8 and 4.10): a macromodel written out (circuit), its pins in the order of its type's
 		terminals. start: [an inner node, the place of a pin], what a run's operating point holds it to (Devices.js, Hold). ngspice: what is another way there, for the notes of a netlist (Netlist.js).
 
-		In the LM7805, BDRIVE has the base current come out of the input, through RB, and never go back into it, and BLOW has the amplifier's lower limit, 1 V, never lie above the upper one, which is 1 V below the input. In the
+		In the LM7805, BDRIVE has the base current come out of the input, through RB, and never go back into it, and none once it is too hot (thermal), and BLOW has the amplifier's lower limit, 1 V, never lie above the upper one, which is 1 V below the input. In the
 		library the driver was two sources in series between the input and the base, through which a current went either way, and the lower limit was a source of 1 V.
 
 		No maker publishes a model of the two motor drivers, so theirs are made here from their datasheets' typical values at 25 °C.
@@ -1034,7 +1141,7 @@ class Models {
 				GQ IN GND IN OUT1 2E-5
 				RQ OUT1 GND 1020 TC=0.001
 				RB IN 9 1k TC=0.003
-				BDRIVE 9 10 V=V(IN,10)-MAX(0,V(6,10))
+				BDRIVE 9 10 V=V(IN,10)-MAX(0,V(6,10))*MIN(1,MAX(0,151-TEMPER))
 				Q1 IN 10 11 QN
 				Q2 IN 11 12 QN 10
 				RE 11 12 2k
@@ -1053,12 +1160,20 @@ class Models {
 			about: [
 				"PSpice's library model, its circuit written out here: a reference that starts once the input passes 3 to 3.7 V, an amplifier, two output transistors, a current limit that folds back at a high input voltage, and the current of its ground pin. It is the simulator maker's, not a chip maker's.",
 				"It holds 4.99 V from about 7 V in, as the datasheet's 2 V of dropout says; below that its output follows its input. Its library returns two inner currents to the simulator's ground; here they return through the ground pin, so its pins' currents add up. Two things are changed where its input is off or low. Its driver also took current back out of the output and gave it to the input, so another supply at the output lifted a dead input to four times its own voltage: here it only gives. And of its amplifier's two limits the lower one lay above the upper one below 2 V of input, so that both drove current into each other, and with a ground pin that was not on ground no answer was left: here it goes along with the other.",
-				["Not modeled: heat. A real one shuts itself down once its junction is too hot. The tool warns past ", { value: 1.92, unit: "watt" }, ", where a TO-220 with no heat sink reaches 150 °C in 25 °C air. Nor are the oscillation of one without its capacitors and the chip's own noise: the noise analysis has only that of the resistors and junctions in its model."]
+				["It switches itself off when it is too hot, as the datasheets say it does: past ", { value: 150, unit: "celsius" }, " its driver gives the output transistors less and less, and a degree later nothing, so it settles where it gives only as much as the air takes away. The library's model has no such thing. The degree is this tool's choice, and the original's designers wrote of 175 °C (Texas Instruments, AN-103). In air of ", { value: 25, unit: "celsius" }, " and with no heat sink it gets there at ", { value: 1.92, unit: "watt" }, '.'],
+				"Not modeled: the oscillation of one without its capacitors, and the chip's own noise: the noise analysis has only that of the resistors and junctions in its model."
 			],
 			ratings: {
 				source: "onsemi datasheet MC7800/D, Rev. 29, November 2021: input voltage 35 V at most, power internally limited, junction temperature 150 °C at most, 65 °C/W from junction to air (TO-220). The power is (150 °C − 25 °C) / 65 °C/W",
 				supply_input_voltage: 35,
 				power_without_heat_sink: 1.92
+			},
+			thermal: {
+				source: "Same datasheet: 65 °C/W from junction to air; Texas Instruments datasheet LM340, LM340A and LM7805 Family, SNOSBT0L, September 2016: 4 °C/W of them from junction to case, and \"if the junction temperature is allowed to rise to 150 °C, the device will go into thermal shutdown\"",
+				max: 150,
+				// The temperature at which it switches itself off (BDRIVE in its circuit), so it is not damaged there.
+				shutdown: 150,
+				paths: [{ resistance: 4, body: "to_220_case" }, { resistance: 61, body: "to_220_air" }]
 			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 10 V in and 500 mA, output voltage at a junction of 25 °C, for junctions from 0 to 125 °C",
@@ -1067,7 +1182,7 @@ class Models {
 				min: 0,
 				max: 125,
 				nominal: null,
-				note: "Its temperature here is its junction's: a real one's rises with the power it dissipates."
+				note: "Its temperature here is its junction's."
 			}
 		},
 		TLC555: {
@@ -1199,7 +1314,7 @@ class Models {
 				["When an output lets go of a motor or a coil, one of its two clamp diodes takes over the current, to VCC2 or from ground: ", { value: 1.3, unit: "volt" }, " at ", { value: 0.6, unit: "ampere" }, '.'],
 				["An input is low up to ", { value: 1.5, unit: "volt" }, " and high from ", { value: 2.3, unit: "volt" }, ". Between them the datasheet promises nothing, and here it changes over halfway. An open input is high: a low one gives off ", { value: 3e-6, unit: "ampere" }, ", which pulls it up."],
 				["Its output goes up ", { value: 800e-9, unit: "second" }, " after its input and down ", { value: 400e-9, unit: "second" }, " after it, with edges of ", { value: 300e-9, unit: "second" }, ", the same at every supply and load."],
-				"Not modeled: its thermal shutdown, which lets go of all outputs when the chip is too hot (the tool warns past the power it stands), noise and spread from chip to chip. Past 600 mA its voltage drop goes on in a straight line, which no datasheet backs."
+				"Not modeled: its thermal shutdown, which lets go of all outputs when the chip is too hot, as its datasheet gives no temperature for it, noise and spread from chip to chip. Past 600 mA its voltage drop goes on in a straight line, which no datasheet backs."
 			],
 			ratings: {
 				source: "Texas Instruments datasheet L293x, SLRS008D: absolute maximum ratings, 36 V on either supply, 7 V on an input, an output from −3 V to VCC2 + 3 V, 600 mA from an output for good and 1.2 A for 100 µs at most, once; its figure 1: 150 °C at most in the chip and 80 °C/W to the air without a heat sink, so (150 °C − 25 °C) / 80 °C/W",
@@ -1211,6 +1326,11 @@ class Models {
 				driver_peak_current: 1.2,
 				driver_peak_condition: "for 100 µs at most",
 				power_without_heat_sink: 1.56
+			},
+			thermal: {
+				source: "Same datasheet, figure 1: 80 °C/W to the air without a heat sink, and 150 °C at most in the chip. Soldered to a board of four layers it is 36.4 °C/W",
+				max: 150,
+				paths: [{ resistance: 80, body: "dip" }]
 			},
 			// The supplies it is specified for, in volts (recommended operating conditions).
 			supplies: { logic: [4.5, 7], load: [4.5, 36] },
@@ -1269,6 +1389,11 @@ class Models {
 				driver_output_current: 0.5,
 				driver_ground_current: 2.5,
 				power: 1.87
+			},
+			thermal: {
+				source: "Texas Instruments datasheet ULN2003A, SLRS027T: 66.7 °C/W from junction to air in its plastic dual in-line package, junction temperature 150 °C at most",
+				max: 150,
+				paths: [{ resistance: 66.7, body: "dip" }]
 			},
 			temperature: {
 				source: "Same datasheet: electrical characteristics at 25 °C ambient; the ULN2003A from −40 to 70 °C",
@@ -1555,5 +1680,13 @@ class Models {
 		for (const cards of this.groups())
 			if (Object.hasOwn(cards, name)) return cards[name];
 		throw new Error("No model card named " + name + '.');
+	}
+
+	// How the chip of a card with thermal warms up, as Heat.js wants it: [{ resistance, time }], in K/W and s.
+	static stages(card) {
+		const stages = [];
+		for (const { resistance, body } of card.thermal.paths)
+			for (const [share, time] of this.heating[body].stages) stages.push({ resistance: resistance * share, time: time });
+		return stages;
 	}
 }

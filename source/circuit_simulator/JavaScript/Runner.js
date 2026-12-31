@@ -7,8 +7,8 @@
 	older one are dropped, so a late answer never shows results of a circuit that has changed since. A sweep (roadmap
 	step 3.3) and a gate's measurement (roadmap step 6.2) carry their own circuit, so they have no generation: run
 	resolves with the answer, and its caller keeps only the answer to its latest request. busy is true while
-	an answer of the present generation is on its way; App sends the next advance only after it arrives, so the worker
-	never builds a backlog.
+	an answer of the present generation is on its way; App sends the next advance, or the next look into the run's past,
+	only after it arrives, so the worker never builds a backlog. An answer that is of no use any more can be called off.
 	On the page, the same Simulation runs the same commands in the same order, so the results are the same, bit for bit
 	(the same JavaScript engine running the same code). Commands and answers are copied there as postMessage copies them
 	(structuredClone, the answers' arrays transferred), so the interface and the simulation never share an object, and
@@ -30,6 +30,8 @@ class Runner {
 	static #queue = [];
 	static #draining = false;
 	static #pending = 0;
+	// How many of the answers that come next were called off.
+	static #dropped = 0;
 	static #on_answer = null;
 	// The ngspice results for the tests, as a promise, once they were asked for.
 	static #references = null;
@@ -67,11 +69,12 @@ class Runner {
 		return this.#pending > 0;
 	}
 
-	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }]; limits: the ratings to watch, Circuit.limits'; clock: the clock to count, as Clocks.source gives it, or null; debug: the breakpoints and the trace, as Debugger.plan gives them, or null (Simulation.js).
+	// A new circuit: a new generation, so answers about the old one are dropped. probes: [{ id, terms }]; limits: the ratings to watch, Circuit.limits'; clock: the clock to count, as Clocks.source gives it, or null; debug: the breakpoints and the trace, as Debugger.plan gives them, or null (Simulation.js). Its past is kept, for look.
 	static load(netlist, options, max_step, probes, limits, clock, debug) {
 		this.generation++;
 		this.#pending = 1;
-		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes, limits: limits, clock: clock, debug: debug });
+		this.#dropped = 0;
+		this.#send({ type: "load", generation: this.generation, netlist: netlist, options: options, max_step: max_step, probes: probes, limits: limits, clock: clock, debug: debug, past: true });
 	}
 
 	// Solves forward to circuit time until, within budget milliseconds of the solving thread's time, with this largest step; clocks: the clock's count at which it ends (roadmap step 7.2), or null; pass: the count of the edge at which no breakpoint stops it (step 7.5), or null; goal: where a step to the next microstep or instruction ends, { id, begins }, or null (Simulation.js).
@@ -80,14 +83,26 @@ class Runner {
 		this.#send({ type: "advance", generation: this.generation, until: until, budget: budget, max_step: max_step, clocks: clocks, pass: pass, goal: goal });
 	}
 
-	// A switch moves, a breakpoint. waits: at the circuit time that the next advance asks for, as while the circuit runs, else at the present one (Simulation.js).
-	static set_switch(id, closed, waits) {
-		this.#send({ type: "switch", generation: this.generation, id: id, closed: closed, waits: waits });
+	// Goes to a place of the run's past, as Simulation.js has it, within budget milliseconds of the solving thread's time; or, for null, on to the one that was not reached in time. It is answered with a snapshot, which says whether it is there.
+	static look(place, budget) {
+		this.#pending++;
+		this.#send({ type: "look", generation: this.generation, place: place, budget: budget });
+	}
+
+	// What is on its way is of no use any more: its answer is dropped.
+	static call_off() {
+		this.#dropped += this.#pending;
+		this.#pending = 0;
+	}
+
+	// A switch moves, a breakpoint. waits: at the circuit time that the next advance asks for, as while the circuit runs, else at the present one. view: where in the run's past it does, as a snapshot had it, or null for the run as it is now (Simulation.js).
+	static set_switch(id, closed, waits, view) {
+		this.#send({ type: "switch", generation: this.generation, id: id, closed: closed, waits: waits, view: view });
 	}
 
 	// New values of elements, a breakpoint at the same moment (roadmap step 2.6): changes as Engine.changes gives them.
-	static set_values(changes, waits) {
-		this.#send({ type: "values", generation: this.generation, changes: changes, waits: waits });
+	static set_values(changes, waits, view) {
+		this.#send({ type: "values", generation: this.generation, changes: changes, waits: waits, view: view });
 	}
 
 	static set_probes(probes) {
@@ -118,6 +133,7 @@ class Runner {
 	static unload() {
 		this.generation++;
 		this.#pending = 0;
+		this.#dropped = 0;
 		this.#send({ type: "unload", generation: this.generation });
 	}
 
@@ -217,14 +233,20 @@ class Runner {
 			return;
 		}
 		if (message.generation !== this.generation) return;
-		// Only load and advance answer; an error about another command leaves the count alone.
-		if ((message.command === "load" || message.command === "advance") && this.#pending > 0) this.#pending--;
+		// Only these answer; an error about another command leaves the count alone.
+		const counts = ["load", "advance", "look"].includes(message.command);
+		if (counts && this.#dropped > 0) {
+			this.#dropped--;
+			return;
+		}
+		if (counts && this.#pending > 0) this.#pending--;
 		this.#on_answer(message);
 	}
 
 	// An error the worker did not catch: it is reported like a failed command, and the worker keeps its place.
 	static #crashed(event) {
 		this.#pending = 0;
+		this.#dropped = 0;
 		this.#on_answer({ type: "error", command: null, generation: this.generation, message: "The background worker stopped: " + (event && event.message ? event.message : "unknown error") + '.' });
 	}
 

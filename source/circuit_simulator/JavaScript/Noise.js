@@ -9,7 +9,8 @@
 	SPICE takes the current that flows on balance, so a junction at 0 V has none, where the two currents that cancel there, I_S each way, make 4 q I_S.
 	- flicker, 1 / f, of a junction's current or a channel's, by two numbers of its model, KF and AF: S = KF |I|^AF / f; a MOSFET's formula follows NLEV (Mosfet in Devices.js). Most vendors'
 	models give no KF, and then there is none.
-	They are independent of each other, so their mean squares add up, and none is large enough to move the operating point: each is a small signal (SmallSignal.js) of its own.
+	They are independent of each other, so their mean squares add up, and none is large enough to move the operating point: each is a small signal (SmallSignal.js) of its own. Between the pins of a part that warms up from its own power, such a current takes power in too,
+	and so moves the chip's temperature (Heat.warms).
 	Not modeled: noise that is made where nothing here has a resistance or a junction. An ideal source or op-amp, a controlled or behavioral source, a logic chip, a motor driver
 	and a motor's friction add none. A macromodel's noise is that of the resistors and junctions it is built from, which is not the chip's.
 
@@ -94,10 +95,14 @@ class Noise {
 	// Every source of every device that is not 0, with the name and the place it is told under.
 	static #sources(engine, owners) {
 		const sources = [];
+		// Whose heat an element is part of, by its place.
+		const heats = new Map();
+		for (const device of engine.devices)
+			for (const index of device instanceof Heat ? device.elements : []) heats.set(index, device);
 		for (const [index, device] of engine.devices.entries()) {
 			if (!device.noise) continue;
 			for (const source of device.noise(engine))
-				if (source.density > 0) sources.push(Object.assign(source, { owner: owners[index].name, place: owners[index].whole ? '' : source.place }));
+				if (source.density > 0) sources.push(Object.assign(source, { owner: owners[index].name, place: owners[index].whole ? '' : source.place, warms: heats.has(index) ? heats.get(index).warms(source.from, source.to) : null }));
 		}
 		return sources;
 	}
@@ -126,8 +131,8 @@ class Noise {
 		const { sums, of } = output.groups;
 		const now = new Float64Array(sources.length);
 		let density = 0;
-		for (const [index, { from, to, density: made, power }] of sources.entries()) {
-			const value = signal.gain(from, to) * (power ? made / Math.pow(frequency, power) : made);
+		for (const [index, { from, to, warms, density: made, power }] of sources.entries()) {
+			const value = signal.gain(from, to, warms) * (power ? made / Math.pow(frequency, power) : made);
 			const sum = sums[of[index]];
 			now[index] = value;
 			density += value;

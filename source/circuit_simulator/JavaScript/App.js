@@ -37,6 +37,7 @@
 	- Flipping a switch is a breakpoint; the circuit is checked again with the switch in its new position, as a transient (capacitors hold their charge), before the engine continues. While running, it moves at the circuit time that the next request asks for, not where the solver stands: an edge takes it longer than the quiet beside it, so presses would fall into edges far more often than a finger's do. Where the engine is far behind, it moves after a tenth of a second at the latest (Simulation.js). While paused it moves at the time shown.
 	- Live readings, the scope and the current dots come from the latest snapshot: readings and voltages at its time point, and every accepted time point since the one before for the scope.
 	- Run control (roadmap step 7.2): after every compile #find_clock finds the circuit's clock (Clocks.js), and the simulation counts its edges. One of them (run_clocks) or as many as the settings say (run_many_clocks) run as fast as this device can, not at the speed that is set, and it pauses there: #pump asks for the whole run, stretch after stretch, Simulation.js says where such a run ends, and #check_clock_run pauses it, also where no clock comes any more. A run that is over within #brief_run shows no Pause. The readout has the clocks so far while it is paused, and while it runs the clock's frequency in the circuit and beside it the real one (#real_clock). It keeps the room of its longest text (#keep_time_room), so that no button beside it moves while a circuit runs. The time's surface has the rest (#render_clock): which clock it is, which of its edges count, how many a second, which is another way to set the speed, and how many at once. A run to the next step of the microcode or to the next instruction (step 7.5, step_to) is one of these too, with a goal in place of a number of clocks.
+	- Going back in time: the simulation keeps the run's past (Past.js), and look shows any earlier moment of it. Then its snapshot is what the page has, as if the circuit were paused there, and everything that goes by the time follows (#show_place, #follow_past): the switches and values of that moment (Rewind.js), the damage by then, the scope, the logic analyzer, the debugger and the memories. Run and the steps go on along the run as it went (#pump, as ever), and past its end live. Looking changes nothing. A switch or a value that is set in the past goes to the simulation with the place that shows (#tell), and from there on the run is another one (#branch). An edit of the circuit itself starts a new one, with the values of now: what is saved, shared and undone is never a look back (as_now, leave_past). RewindView.js is the slider.
 
 	Circuits: the browser keeps many (Store.js), one open at a time. An edit saves the open one at once; panning, zooming
 	and typing a name save 300 ms after they stop; switching away, hiding the page or closing it saves at once. The circuit menu (its name, top left) renames, switches,
@@ -213,6 +214,8 @@ class App {
 		pause: "pause",
 		// A run of one clock.
 		step: "step",
+		// The run's past (RewindView.js).
+		past: "history",
 		restart: "restart",
 		verified: "verified",
 		close: "close",
@@ -375,6 +378,11 @@ class App {
 	static #pending_request = null;
 	// The stretch that was on its way when a value or a switch changed: its snapshot does not have the change yet (roadmap step 9.7).
 	static #asked_before = null;
+	/*
+		Going back in time (Past.js where the circuit is simulated): past, what the last snapshot says of the run's past (Simulation.js), or null while there is none; view, the place in it that shows, as that has it, or null for the run as it is now; present, what was so when that
+		was left, { simulation, failure, stopped }, or null; and values, what the parts' values were at each moment (Rewind.js), or null without a run. wanted: the place that was asked for last and that nobody looks for yet, looks: the one that is looked for, each as Runner.look takes it, or null; held: an answer that came in the middle of a drag, or null.
+	*/
+	static #back = null;
 	// The compiled circuit that the last answer was of, and how many answers of it there were.
 	static #answered = null;
 	static #answers = 0;
@@ -487,6 +495,12 @@ class App {
 	static #edge_step = 1e-4;
 	static #judge_gap = 1000;
 	static #judged = null;
+	// What is said where nothing of what one goes back to (look) came before the moment that shows.
+	static #no_goals = {
+		microstep: "No step of the microcode ended before this moment.",
+		instruction: "No instruction ended before this moment.",
+		breakpoint: "No breakpoint that is on would have stopped it before this moment."
+	};
 	// How long a sweep waits after a change before it runs (milliseconds), so a burst of edits runs it once.
 	static #sweep_delay = 150;
 
@@ -501,7 +515,7 @@ class App {
 	// Builds the page, then opens the circuit that was opened last (#open_first).
 	static async start() {
 		Viewing.start();
-		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_edge", "footer_hide", "footer_minimize", "footer_maximize", "footer_tabs", "footer_show", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "validation_bar", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
+		for (const id of ["board", "bench", "board_keys", "viewport", "view_switch", "bench_empty", "bench_empty_text", "bench_empty_button", "bench_empty_more", "scope_box", "scope_canvas", "analyzer_box", "analyzer_canvas", "tool_grid", "add_button", "run_button", "reset_button", "clock_button", "past_button", "past_bar", "time_button", "time_text", "status_pill", "menu_button", "readout", "empty", "empty_example", "empty_labs", "undo_button", "redo_button", "top_bar", "over_boards", "side_bar", "footer_bar", "footer_edge", "footer_hide", "footer_minimize", "footer_maximize", "footer_tabs", "footer_show", "single_keys", "view_pill", "zoom_out", "zoom_in", "zoom_label", "fit_button", "voltages_button", "dots_button", "scope_button", "sweep_button", "sweep_box", "sweep_setup", "sweep_plot", "sweep_canvas", "sweep_legend", "sweep_readout", "sweep_facts", "file_input", "validation_dialog", "validation_body", "validation_run", "validation_close", "validation_summary", "validation_bar", "format_dialog", "format_text", "format_copy", "format_download", "format_close", "format_status", "circuit_button", "circuit_name", "toast", "toast_message", "toast_action", "shortcuts_dialog", "shortcuts_close", "guide_dialog", "guide_close", "import_dialog", "import_close", "share_dialog", "paper", "share_close", "value_editor", "value_label", "value_input", "value_error", "action_bar", "action_rotate", "action_flip_x", "action_flip_y", "action_turn", "action_off", "action_copy", "action_delete", "hint", "place_left", "place_right", "place_bottom", "place_top_left", "place_top_right", "place_under_run", "sheet_path", "action_block", "action_open", "gate_box", "gate_setup", "gate_plot", "gate_canvas", "gate_legend", "gate_readout", "gate_results", "test_box", "test_text", "test_bar", "test_rows"])
 			this.#elements[id] = document.getElementById(id);
 		this.project = Circuit.empty();
 		this.#open_circuit();
@@ -531,6 +545,7 @@ class App {
 		ScriptGuide.start(page, this.#elements.guide_dialog);
 		ImportView.start(page, this.#elements.import_dialog);
 		ExportView.start(page, this.#elements.share_dialog);
+		RewindView.start(page, this.#elements.past_bar, this.#elements.past_button);
 		// A frame is printed with the page around it, as it is on the screen.
 		if (!Viewing.framed) PrintView.start(page, this.#elements.paper);
 		const elements = this.#elements;
@@ -599,6 +614,7 @@ class App {
 		if (kind === "unchanged") {
 			this.#update_chrome();
 			this.request_draw();
+			this.#look_on();
 			return true;
 		}
 		if (kind === "edit" || kind === "values") {
@@ -640,6 +656,7 @@ class App {
 		else this.refresh_panel();
 		this.#update_chrome();
 		this.request_draw();
+		this.#look_on();
 		return true;
 	}
 
@@ -1116,14 +1133,15 @@ class App {
 			this.simulation = null;
 			this.live = null;
 			this.running = false;
+			this.#new_past(null);
 			Runner.unload();
 		}
 		else {
 			// A logic input is a value of the logic (roadmap step 6.3). One in a block that does not run from its drawing is in no netlist.
 			const { id = null } = compiled.simulated.get(part.id) || {};
-			if (Parts.is_logic(part)) Runner.set_values(Engine.changes(this.compiled.netlist, compiled.netlist) || [], this.running);
-			else if (id !== null) Runner.set_switch(id, Boolean(part.values.closed), this.running);
-			if (!this.running) this.#mark_pending();
+			const changes = Parts.is_logic(part) ? Engine.changes(this.compiled.netlist, compiled.netlist) || [] : null;
+			if (changes ? changes.length : id !== null) this.#tell(false, (view) => changes ? Runner.set_values(changes, this.running, view) : Runner.set_switch(id, Boolean(part.values.closed), this.running, view));
+			else this.#back.values.settle();
 			// The netlist the simulation now runs, for the next edit's changes (#update): only the switch differs.
 			this.compiled = compiled;
 		}
@@ -1261,6 +1279,57 @@ class App {
 		this.#update_chrome();
 		this.request_draw();
 		Narrator.ran("reset");
+	}
+
+	/*
+		Goes back in time: shows the run as it was at a place of its past, { clock }, { time } or { goal } (look in Simulation.js); one that is not before its end is the present. A run that goes on pauses. The board, its readings and its switches are what they were, the scope, the debugger and the memories show that moment, and
+		Run and the steps go on from there as the run went then. Looking changes nothing: only a switch or a value that is set there has the run go on from there in another way (#tell).
+	*/
+	static look(place) {
+		const { past } = this.#back;
+		if (!past) return;
+		if (this.running) this.pause();
+		if (place.time >= past.last.now || place.clock >= past.last.count) this.leave_past();
+		else {
+			this.#back.wanted = place;
+			this.#look_on();
+		}
+	}
+
+	// The same by so many clocks on from what shows or is looked for already, or back for a number below 0: to the end of a clock.
+	static look_by(clocks) {
+		const past = this.past();
+		if (!past || past.count === null) return;
+		const { count, first, asked } = past;
+		this.look({ clock: Math.max(first.count, (asked && asked.clock !== undefined ? asked.clock : count) + clocks) });
+	}
+
+	/*
+		Where the run has got to and which moment of it shows, or null before it has a past: { first, last, now, count, back, asked }: first and last, { now, count }, its start and its end (past in Simulation.js); now and count, the circuit time that shows and the clocks so far, null where none is counted; back, whether that is an earlier
+		moment; and asked, the place that is looked for, as look has it, or null.
+	*/
+	static past() {
+		const { past, view, wanted, looks } = this.#back;
+		if (!past || !this.simulation) return null;
+		const { now, clock } = this.simulation;
+		return { first: past.first, last: past.last, now: now, count: clock ? clock.count : null, back: view !== null, asked: wanted || looks };
+	}
+
+	// Back to the run as it is now, at once: also before the circuit's parts come from elsewhere, as undo has them do (Editor.js). What only the simulation has, as the words of a memory, comes with its answer.
+	static leave_past() {
+		if (this.#return()) Runner.look({ time: Infinity }, Infinity);
+	}
+
+	// The open circuit's data (Circuit.js), or some of it, with the values that its parts have now, whatever moment of the run shows (Rewind.js): the same object, or a copy.
+	static as_now(data) {
+		const { view, values } = this.#back;
+		return view ? values.whole(JSON.parse(JSON.stringify(data))) : data;
+	}
+
+	// Whether an earlier moment shows and an edit came after it, which a change that is made there takes back.
+	static edited_since() {
+		const { view, values } = this.#back;
+		return view !== null && values.edited;
 	}
 
 	// Downloads the open circuit as .json, with its name, named after it and the date.
@@ -1775,10 +1844,10 @@ class App {
 		document.title = this.record.name + " – circuit simulator";
 	}
 
-	// The open document as it is stored and saved: plain data, with its views as they are.
+	// The open document as it is stored and saved: plain data, with its views as they are, and with the values that it has now.
 	static #snapshot() {
 		Views.store();
-		return JSON.parse(JSON.stringify(this.project));
+		return this.as_now(JSON.parse(JSON.stringify(this.project)));
 	}
 
 	// ---- the sheets ("What is inside" in Board.js; Depth.js) ----
@@ -1791,6 +1860,7 @@ class App {
 		this.path = '';
 		this.document = this.#sheet.document;
 		this.compiled = null;
+		this.#new_past(null);
 		this.#moved = null;
 		this.#ways_back = [];
 	}
@@ -2076,8 +2146,16 @@ class App {
 		operating point; the snapshot comes to #answer. With nothing to simulate, the simulation is unloaded.
 	*/
 	static #rebuild(compiled = null) {
+		const { view, values } = this.#back;
+		// A new run begins with the values that the parts have now, and not with those of an earlier moment, but for what an edit has just made of them.
+		if (view) {
+			values.settle();
+			if (this.#revalue(Infinity)) compiled = null;
+		}
+		this.#new_past(new Rewind(this.project));
 		const circuit = this.document;
 		this.compiled = compiled || Circuit.compile(this.project, this.path);
+		Damage.sync(this.compiled);
 		this.status = this.#status(this.compiled, Topology.check(this.compiled.netlist, { names: Circuit.node_texts(this.compiled.whole) }));
 		this.simulation = null;
 		this.live = null;
@@ -2100,6 +2178,7 @@ class App {
 		Shafts.clear();
 		this.#set_scope_window();
 		Scope.clear();
+		Scope.shown = Analyzer.shown = null;
 		this.#start_analyzer(null);
 		const { netlist } = this.compiled;
 		if ((!netlist.elements.length && !netlist.logic) || this.status.errors.length) {
@@ -2139,7 +2218,11 @@ class App {
 		this.#debug.print = '';
 		if (this.#clock_run) this.pause();
 		if (!this.#loaded) return;
+		// The run's past is counted by the clock, so it begins anew.
+		const returned = this.#return();
+		this.#back.past = null;
 		Runner.set_clock(JSON.parse(text));
+		if (returned) Runner.look({ time: Infinity }, Infinity);
 		this.#clock_request = this.#request;
 		if (this.simulation) this.simulation.clock = this.clock ? this.#uncounted() : null;
 	}
@@ -2177,10 +2260,9 @@ class App {
 			return false;
 		}
 		const compiled = Circuit.compile(this.project, this.path);
-		const fresh = Damage.sync(compiled);
 		const simulation = this.simulation;
 		const loaded = this.#loaded;
-		const same_run = Boolean(this.compiled && simulation && simulation.now > 0 && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options));
+		const same_run = Boolean(this.compiled && simulation && (simulation.now > 0 || this.#back.view) && !this.#loading && !this.status.failure && loaded && loaded.options === JSON.stringify(circuit.settings.options));
 		const changes = same_run ? Engine.changes(this.compiled.netlist, compiled.netlist) : null;
 		if (changes === null) {
 			this.#rebuild(compiled);
@@ -2194,10 +2276,13 @@ class App {
 			this.running = false;
 			this.#clock_run = null;
 			this.#loaded = null;
+			this.#new_past(null);
 			this.#forget_memory();
 			Runner.unload();
 			return true;
 		}
+		if (changes.length) this.#tell(true, (view) => Runner.set_values(changes, this.running, view));
+		else this.#back.values.settle();
 		this.#find_clock();
 		this.#plan_debug();
 		if (loaded.rate !== circuit.settings.rate) {
@@ -2205,11 +2290,8 @@ class App {
 			this.#pace = null;
 			this.#set_scope_window();
 		}
-		if (changes.length) {
-			Runner.set_values(changes, this.running);
-			if (!this.running) this.#mark_pending();
-		}
-		this.#watch_limits(fresh);
+		// They are those of the parts as they are now, and so is their damage.
+		if (!this.#back.view) this.#watch_limits(Damage.sync(this.compiled));
 		this.#overloads = new Map();
 		this.#logic_notes = new Map();
 		this.#judged = null;
@@ -2247,13 +2329,13 @@ class App {
 		return values;
 	}
 
-	// What a probe reads now, as its panel shows it (Units.readout, four digits): '–' before a snapshot, and "not connected" or "not simulated" when it reads nothing.
+	// What a probe reads now, as its panel shows it (Units.readout, four digits): '–' before a snapshot, and why when it reads nothing (Unwired.no_reading).
 	static #probe_text(probe) {
 		const values = this.#probe_values();
 		if (!values || !values.has(probe.id)) return '–';
 		const kind = probe.kind || "voltage";
 		const value = values.get(probe.id);
-		if (value === null) return kind === "voltage" ? Unwired.no_reading(Circuit.at(this.compiled, probe.path || ''), probe) : "not simulated";
+		if (value === null) return Unwired.no_reading(Circuit.at(this.compiled, probe.path || ''), probe);
 		return typeof value === "string" ? value : Units.readout(value, Circuit.probe_units[kind], 4);
 	}
 
@@ -2264,7 +2346,8 @@ class App {
 		if (!this.compiled) return;
 		const probes = this.#probe_terms();
 		Runner.set_probes(probes);
-		const simulation = this.simulation;
+		// What they read at an earlier moment is no part of what comes after the present one.
+		const simulation = this.#back.view ? null : this.simulation;
 		this.#start_analyzer(simulation);
 		if (!simulation || !simulation.voltages.length) return;
 		const values = new Map();
@@ -3301,8 +3384,9 @@ class App {
 				if (this.status.failure) return "stopped";
 				if (this.status.errors.length) return "not simulated";
 				if (!this.simulation) return this.#loading ? "solving the operating point" : "nothing to simulate";
-				return this.running ? Units.format(this.document.settings.rate, "second") + " per second" : "paused";
+				return this.running ? Units.format(this.document.settings.rate, "second") + " per second" : this.#back.view ? "in the past" : "paused";
 			},
+			sliding: () => RewindView.focused,
 			measured: () => {
 				const lines = this.#measure_lines();
 				if (!lines) return '';
@@ -3341,12 +3425,12 @@ class App {
 	}
 
 	/*
-		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project and the circuit's name; live(), the words of the memory they show, or null;
+		What these views have of the page (MemoryView.js, MicrocodeView.js, ProgramView.js, LevelsView.js): how it makes its elements; the project and the circuit's name; current(), the project as it is now, also while an earlier moment of the run shows (as_now); live(), the words of the memory they show, or null;
 		solved(), whether there is a circuit that runs, and started(), whether time has passed in it; watch(), after another memory was picked; write(keys, words, addresses), new words for a
 		memory, one undo step (#write_memory); remember() and noted(), before the first and after the last of the changes to the circuit's texts that are one undo step, with save() after each;
 		and reset(), to begin again and run. For the levels (LevelsView.js): sheet(), the one in use; select(id), one thing on it; and edit(action, path), a change that is one undo step, on that sheet or on the one at another path, null for one of no block (Editor.remember). For the debugger (DebuggerView.js): debug(), { look, columns, trace,
 		stopped }, what #debug has with what the circuit has (Debugger.look), and { simulation, clock, running, goal, energy }, the latest snapshot or null, whether a clock is counted, whether time passes, the goal of a step on its
-		way, and energy(), what the circuit's energy is made of and what its chips draw now (Energy.sources, Energy.drawn); change_debug(change), other breakpoints or watched names; and step(goal), a clock or on to a goal. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
+		way, and energy(), what the circuit's energy is made of and what its chips draw now (Energy.sources, Energy.drawn); change_debug(change), other breakpoints or watched names; and step(goal), a clock or on to a goal. For going back in time (RewindView.js, DebuggerView.js): past(), look(place), look_by(clocks) and leave_past(), this class's. For the guided build (GuideView.js): open(name, circuit), as a new circuit; build(action), a change to the project that is one undo step, with everything in view after it; and
 		work(work, going), a generator of jobs (Levels.test) that runs where the simulation does, for as long as going(done, total) says so: what it returns, or null. For a script (ScriptView.js): trace_colors(), its plots' colours. For what
 		leaves the tool (ExportView.js, PrintView.js): picture_scene(view, readings) and block_scene(block), what a picture shows of the sheet in use and of a block's; state(), { live, running, now }, whether the sheet in use has
 		readings, whether time passes, and the circuit's time; copy(text, holder), to the clipboard; and download(blob, name), with export_name(what, kind). For explanations (ExplainView.js): solving(), { compiled, simulation, running, live }, what is solved now
@@ -3364,6 +3448,7 @@ class App {
 			download: (blob, name) => this.#download(blob, name),
 			export_name: (what, kind) => this.#export_name(what, kind),
 			project: () => this.project,
+			current: () => this.as_now(this.project),
 			name: () => this.record ? this.record.name : "Circuit",
 			picture_scene: (...given) => this.#picture_scene(...given),
 			block_scene: (block) => this.#block_scene(block),
@@ -3385,6 +3470,10 @@ class App {
 			}),
 			change_debug: (change) => this.#change_debug(change),
 			step: (goal) => goal === "clock" ? this.run_clocks(1) : this.step_to(goal),
+			past: () => this.past(),
+			look: (place) => this.look(place),
+			look_by: (clocks) => this.look_by(clocks),
+			leave_past: () => this.leave_past(),
 			live: () => this.#memory.live,
 			solved: () => Boolean(this.simulation),
 			started: () => Boolean(this.simulation && this.simulation.now > 0),
@@ -3552,7 +3641,7 @@ class App {
 		}
 		if (!state.live && !answer) return;
 		if (!state.live) state.live = new LiveMemory(state.lanes, state.words);
-		view.take(state.live.take(memory), state.runs);
+		view.take(state.live.take(memory, !answer && this.#back.view !== null), state.runs);
 	}
 
 	/*
@@ -3563,12 +3652,9 @@ class App {
 		Memories.write_together(this.project, this.path, keys, words);
 		this.changed("edit");
 		// Before any time has passed, or without a circuit that runs, it was loaded with them.
-		if (!this.simulation || this.#loading || !(this.simulation.now > 0)) return;
+		if (!this.simulation || this.#loading || !(this.simulation.now > 0 || this.#back.view)) return;
 		const lanes = this.#lanes(keys);
-		if (lanes.length && addresses.length) {
-			Runner.set_values(Memories.pokes(lanes, words, addresses), this.running);
-			if (!this.running) this.#mark_pending();
-		}
+		if (lanes.length && addresses.length) this.#tell(true, (view) => Runner.set_values(Memories.pokes(lanes, words, addresses), this.running, view));
 		if (!this.running) this.#watch_memory(true);
 	}
 
@@ -3667,14 +3753,26 @@ class App {
 			this.#take_memory(message.memory, true);
 			return;
 		}
+		const back = this.#back;
+		const { past = null } = message;
+		// The way to a place of the past can take more than one answer, with nothing to show on it, or something; and in the middle of a drag the circuit can't be compiled for another moment.
+		if (past && (!(past.arrived || past.view) || (this.#editing_preview && (past.view || back.view)))) {
+			if (past.arrived) back.held = message;
+			this.#look_on();
+			return;
+		}
 		const request = this.#request;
-		if (message.command === "advance") this.#request = null;
-		// The scope gets every accepted point, and the logic analyzer every change, also those before a failure.
+		// In the past an advance can take more than one answer too: the others are to looks, which go on with it.
+		const advanced = message.command === "advance" || (message.command === "look" && request !== null);
+		if (advanced) this.#request = null;
+		const was_back = Boolean(back.view);
+		const revalued = Boolean(past) && this.#take_past(past);
+		// The scope gets every accepted point, and the logic analyzer every change, also those before a failure. Of the past they have them.
 		let current = true;
 		if (message.type === "snapshot") {
 			this.#take_samples(message);
 			Scope.prune();
-			current = Analyzer.take(message);
+			current = Boolean(back.view) || Analyzer.take(message);
 			// So do the ratings that were passed (roadmap step 5.3).
 			if (this.compiled && Damage.take(this.compiled, message.passed, this.running || message.command === "advance")) {
 				this.#render_status();
@@ -3686,6 +3784,12 @@ class App {
 			if (message.command === "load" || message.type === "error") {
 				this.simulation = null;
 				this.live = null;
+				Object.assign(back, { past: null, wanted: null, looks: null });
+			}
+			// Back at the end of a run that an error has stopped, what it had last shows again.
+			else if (was_back) {
+				this.#update_live();
+				this.#follow_past(revalued);
 			}
 			this.#loading = false;
 			this.running = false;
@@ -3693,10 +3797,13 @@ class App {
 			this.refresh_panel();
 			this.#update_chrome();
 			this.request_draw();
+			this.#look_on();
 			return;
 		}
 		const times = message.sample_times;
 		const before = times.length > 1 ? times[times.length - 2] : this.simulation ? this.simulation.now : 0;
+		// Each look has marks of its own in a memory.
+		if (message.command === "look") this.#memory.runs++;
 		// step: the solver's last time step (#to_judge).
 		this.simulation = { now: message.now, step: message.now - before, stats: message.stats, voltages: message.voltages, measurements: message.measurements, logic: message.logic, clock: message.clock && request && request === this.#clock_request ? this.#uncounted() : message.clock };
 		if (message.memory) this.#take_memory(message.memory, false);
@@ -3704,14 +3811,22 @@ class App {
 		if (this.simulation.clock) LevelsView.note(this.simulation.clock);
 		// It was on its way when the probes changed.
 		if (!current) this.#start_analyzer(this.simulation);
-		this.#note_logic(message);
+		// What was found is told once, as the run got there.
+		if (!back.view) this.#note_logic(message);
 		for (const node of this.#net_nodes) this.#voltage_peak = Math.max(this.#voltage_peak, Math.abs(message.voltages[node]));
-		if (message.command === "advance" && request !== this.#pending_request) {
+		if (advanced && !was_back && request !== this.#pending_request) {
 			this.#pending_values = false;
 			this.#pending_request = null;
 		}
 		this.#update_live();
-		if (message.command === "load" || request !== this.#asked_before) {
+		if (was_back || back.view) this.#follow_past(revalued);
+		if (message.command === "look") {
+			this.#pace = null;
+			LiveText.touch();
+			this.#update_chrome();
+			if (was_back || back.view) Narrator.ran("look");
+		}
+		else if (message.command === "load" || request !== this.#asked_before) {
 			this.#asked_before = null;
 			// The first two that have what was changed, one of that moment and one of what followed: the texts show both at once.
 			if (this.#answered !== this.compiled) this.#answers = 0;
@@ -3724,11 +3839,145 @@ class App {
 			this.#pace = null;
 			this.#update_chrome();
 		}
-		const answered = message.command === "advance" && request;
-		if (this.#clock_run && message.command === "advance") this.#check_clock_run(request);
+		if (this.#clock_run && advanced) this.#check_clock_run(request);
 		this.request_draw();
 		// Short of its request, the engine is behind: in the worker the next stretch goes out at once, rather than at the next frame.
-		if (answered && Runner.place === "worker" && message.now < request.until) this.#pump(performance.now());
+		if (advanced && request && Runner.place === "worker" && message.now < request.until) this.#pump(performance.now());
+		this.#look_on();
+	}
+
+	// ---- going back in time (look) ----
+
+	// Nothing is known of a run's past yet. values: the Rewind of the run that begins, or null for none.
+	static #new_past(values) {
+		this.#back = { past: null, view: null, present: null, values: values, wanted: null, looks: null, held: null };
+	}
+
+	// Has the simulation look for the place that was asked for last, or go on with what it has not reached yet, once nothing else is on its way and nothing is dragged.
+	static #look_on() {
+		const back = this.#back;
+		const { held, wanted } = back;
+		if (Runner.busy || this.#editing_preview) return;
+		if (held) {
+			back.held = null;
+			this.#answer(held);
+		}
+		else if (wanted) {
+			Object.assign(back, { wanted: null, looks: wanted });
+			this.#request = null;
+			Runner.look(wanted, this.#budgets[Runner.place]);
+		}
+		else if (back.looks || this.#request) Runner.look(null, this.#budgets[Runner.place]);
+	}
+
+	// What a snapshot says of the run's past, and which place of it that shows. Whether parts have other values by that.
+	static #take_past(past) {
+		const back = this.#back;
+		const { looks } = back;
+		const was_back = Boolean(back.view);
+		Object.assign(back, { past: past, looks: past.arrived ? null : looks });
+		if (past.missed && looks) this.#toast(this.#no_goals[looks.goal]);
+		return (was_back || Boolean(past.view)) && this.#show_place(past.view, past.acts);
+	}
+
+	/*
+		What shows from now on is a place of the run's past (view), with so many of the changes by hand behind it (acts), or for null the run as it is now, with what it had last: the parts have the values that they had there (Rewind.js), and the circuit is compiled with them. Whether they are others than before.
+	*/
+	static #show_place(view, acts) {
+		const back = this.#back;
+		if (view && !back.view) back.present = { simulation: this.simulation, failure: this.status.failure, stopped: this.#debug.stopped };
+		back.view = view;
+		this.status.failure = view ? null : back.present.failure;
+		this.#debug.stopped = null;
+		if (!view) this.simulation = back.present.simulation;
+		if (!this.#revalue(view ? acts : Infinity)) return false;
+		this.compiled = Circuit.compile(this.project, this.path);
+		return true;
+	}
+
+	// What of leave_past the page does by itself. Whether the simulation has to come back too.
+	static #return() {
+		const back = this.#back;
+		const { view, looks } = back;
+		back.wanted = null;
+		if (!view && !looks) return false;
+		Runner.call_off();
+		this.#request = null;
+		back.looks = back.held = null;
+		if (this.#clock_run) this.pause();
+		if (view) {
+			this.#show_place(null, Infinity);
+			this.#debug.stopped = back.present.stopped;
+			this.#update_live();
+			this.#follow_past(true);
+		}
+		this.#update_chrome();
+		LiveText.touch();
+		Narrator.ran("look");
+		this.request_draw();
+		return true;
+	}
+
+	// The parts get the values that they had after so many changes by hand, or after all of them for Infinity. Whether these are others.
+	static #revalue(acts) {
+		if (!this.#back.values.go(acts)) return false;
+		this.#renew_sheets(false);
+		// The sheet in use may have become its instance's alone (Blocks.own).
+		this.#sheet.document = null;
+		this.document = this.#sheet_at(this.path).document;
+		return true;
+	}
+
+	/*
+		Has the simulation change what it runs, as the circuit was just changed: send(view) gives it the command. edit: whether that was an edit, and not only the move of a switch. While an earlier moment shows it is changed there, and the run goes on from there: what came after is no more.
+	*/
+	static #tell(edit, send) {
+		const back = this.#back;
+		const { view } = back;
+		// What is on its way comes from the past, or looks for a place there, and is of no use any more.
+		if (view || back.looks) {
+			Runner.call_off();
+			this.#request = null;
+		}
+		back.wanted = back.looks = back.held = null;
+		send(view);
+		if (view) this.#branch();
+		back.values.note(edit);
+		if (!this.running) this.#mark_pending();
+	}
+
+	// The earlier moment that shows is the end of the run from now on.
+	static #branch() {
+		const back = this.#back;
+		const { now, clock } = this.simulation;
+		back.view = null;
+		back.past = Object.assign({}, back.past, { last: { now: now, count: clock ? clock.count : 0 }, view: null });
+		if (this.#debug.trace) this.#debug.trace.cut(clock ? clock.last : null);
+		Scope.cut(now);
+		Analyzer.cut(now);
+		Damage.cut(now);
+		this.#overloads = new Map();
+		// What the logic was told of by then stays told, as it is told once.
+		for (const [key, { moment }] of this.#logic_notes)
+			if (!(moment <= now)) this.#logic_notes.delete(key);
+		this.#judged = null;
+		this.#clock_ran = null;
+		this.#follow_past(false);
+		this.#render_status();
+		this.notify("The run goes on from here. What came after this moment is gone.");
+	}
+
+	// What goes by the moment that shows follows it. revalued: whether parts have other values now.
+	static #follow_past(revalued) {
+		const now = this.#back.view ? this.simulation.now : null;
+		const changed = Damage.show(now === null ? Infinity : now);
+		Scope.shown = Analyzer.shown = now;
+		if (revalued) {
+			Narrator.revalued();
+			this.refresh_panel();
+		}
+		// An error that has stopped the run is not there yet.
+		else if (changed || this.#back.present.failure) this.#render_status();
 	}
 
 	// The accepted time points since the last snapshot go to the scope, each with its probes' voltages.
@@ -4003,9 +4252,9 @@ class App {
 		const { logic } = snapshot;
 		if (!logic) return;
 		const found = [];
-		for (const warning of logic.warnings) found.push([warning.part + ' ' + warning.rule + ' ' + warning.pin, { title: "Timing", message: LogicParts.warning_text(this.compiled.whole.simulated.get(warning.part), warning), elements: [warning.part] }]);
+		for (const warning of logic.warnings) found.push([warning.part + ' ' + warning.rule + ' ' + warning.pin, { title: "Timing", message: LogicParts.warning_text(this.compiled.whole.simulated.get(warning.part), warning), elements: [warning.part], moment: warning.time }]);
 		for (const id of logic.floating) found.push(["floats " + id, { title: "Floating input", message: "Nothing holds the wire at " + id + ", so it floats and the input reads X, never 0 or 1. Give it a pull-up or a pull-down resistor.", elements: [id] }]);
-		for (const { key, message, elements } of logic.conflicts.length ? Contention.told(this.compiled, logic.conflicts, snapshot) : []) found.push([key, { title: "Bus contention", message: message, elements: elements }]);
+		for (const { key, message, elements, since } of logic.conflicts.length ? Contention.told(this.compiled, logic.conflicts, snapshot) : []) found.push([key, { title: "Bus contention", message: message, elements: elements, moment: since }]);
 		let fresh = false;
 		for (const [key, note] of found) {
 			if (this.#logic_notes.has(key)) continue;
@@ -4046,7 +4295,10 @@ class App {
 		for (const [id, view] of Object.entries(this.#computer_views))
 			if (Surfaces.shown(id)) view.frame(this.running && this.live ? elapsed : 0);
 		// Before the fields: the settings' first line is this one's too.
-		if (LiveText.due) this.#update_time();
+		if (LiveText.due) {
+			this.#update_time();
+			RewindView.show();
+		}
 		// The fields of surfaces that were closed or drawn again are gone from the page: they are dropped here. A field is written only when its text changes (roadmap step 2.9), and one that holds its height keeps the tallest it had (#hold_height).
 		this.#live_fields = this.#live_fields.filter((field) => field.element.isConnected);
 		for (const field of this.#live_fields) {
@@ -4510,7 +4762,9 @@ class App {
 			// The clocks so far, which one clock at a time counts on (roadmap step 7.2).
 			if (simulation.clock) time.push("clock " + simulation.clock.count);
 			const { stopped } = this.#debug;
-			time.push(this.#pending_values ? "paused: the change acts when it runs" : stopped && stopped.ids.length ? "at a breakpoint" : "paused");
+			if (this.#pending_values) time.push("paused: the change acts when it runs");
+			else if (stopped && stopped.ids.length) time.push("at a breakpoint");
+			else if (!this.#back.view) time.push("paused");
 		}
 		let as_set = false;
 		if (simulation && this.#runs() && !this.status.failure && !this.status.errors.length) {
@@ -4526,14 +4780,15 @@ class App {
 			else time.push(speed);
 			if (behind) why = ": " + speed + ", of " + Units.format(rate, "second") + " per second: the circuit needs more steps than this device can solve in real time";
 		}
+		if (this.#back.view) time.push("in the past");
 		/*
 			The whole line is the time button's title, while the pointer is over it, and the first line of its surface (#render_settings), the circuit's
-			temperature last (roadmap step 3.4). The button shows it from 840 px; below, without the speed and the
+			temperature last (roadmap step 3.4), and whether parts warm up from it. The button shows it from 840 px; below, without the speed and the
 			temperature while it runs as set, as they are that surface's first fields; below 600 px, the time alone, or
 			what stops it, as the run button shows whether it runs. What does not fit ends in an ellipsis.
 		*/
-		const { corner } = this.document.settings;
-		const temperature = "  ·  " + Units.format(this.document.settings.temperature, "celsius") + (corner ? "  ·  " + corner : '');
+		const { heat, corner } = this.document.settings;
+		const temperature = "  ·  " + Units.format(this.document.settings.temperature, "celsius") + (heat ? "  ·  heat" : '') + (corner ? "  ·  " + corner : '');
 		const line = time.join("  ·  ");
 		this.#time_line = line + why + temperature;
 		const text = Surfaces.compact ? (simulation ? Units.readout(simulation.now, "second", 4) : time[0]) : Surfaces.narrow && as_set ? time[0] : line + temperature;
@@ -4785,6 +5040,7 @@ class App {
 		elements.reset_button.dataset.hint = "Reset: back to t = 0, the DC operating point";
 		elements.clock_button.innerHTML = this.#svg("step") + "<span class=\"label\">One clock</span>";
 		elements.clock_button.setAttribute("aria-label", "One clock");
+		elements.past_button.innerHTML = this.#svg("past");
 		elements.time_button.insertAdjacentHTML("beforeend", this.#svg("expand"));
 		// Below 600 px the circuits open from a folder, the name hidden (Surfaces.compact).
 		elements.circuit_button.insertAdjacentHTML("afterbegin", "<span class=\"circuit_icon\">" + this.#svg("open_folder") + "</span>");
@@ -5263,7 +5519,7 @@ class App {
 			return note;
 		}
 		const why = this.#make('p', {}, []);
-		const element = this.#make("section", { class: "status damage" }, [this.#make("strong", {}, ["Damaged"]), why, this.#make('p', {}, [Damage.note]), this.#replace_button(id)]);
+		const element = this.#make("section", { class: "status damage" }, [this.#make("strong", {}, ["Damaged"]), why, this.#make('p', {}, [Damage.note]), this.#make("div", { class: "status_actions" }, [this.#moment_button(() => Damage.since(id)), this.#replace_button(id)])]);
 		element.hidden = true;
 		this.#live_fields.push({ element: why, holder: element, read: () => Damage.text(id) || '' });
 		// One that can leave its model (roadmap step 8.5) says so in the same place.
@@ -5293,6 +5549,19 @@ class App {
 		return this.#make("div", {}, [element, unpowered]);
 	}
 
+	// Beside what went wrong in this run: back to when it did (look). moment(): that circuit time, or null; without one, or with one from before the past that is kept, the button is not there.
+	static #moment_button(moment) {
+		const button = this.#button('', () => this.look({ time: moment() }), "The circuit as it was then");
+		button.classList.add("link");
+		button.hidden = true;
+		this.#live_fields.push({ element: button, holder: button, read: () => {
+			const { past } = this.#back;
+			const time = moment();
+			return past && time !== null && time >= past.first.now ? "Show that moment" : '';
+		} });
+		return button;
+	}
+
 	static #replace_button(id) {
 		const button = this.#button("Replace with a new one", () => this.#replace_damaged(id), "The same part, new: its values and its place stay");
 		button.classList.add("link");
@@ -5301,6 +5570,7 @@ class App {
 
 	// A new part of the same kind in a damaged one's place: not an edit of the circuit, so no undo step. Its ratings are watched afresh.
 	static #replace_damaged(id) {
+		this.leave_past();
 		if (!Damage.replace(id)) return;
 		this.#watch_limits(true);
 		this.#render_status();
@@ -5712,7 +5982,7 @@ class App {
 	/*
 		Everything the status pill counts, in order: { kind ("error", "damage", "warning" or "notice"), title, lines (texts, or functions that give one, read again
 		each frame), names (the parts, breadboards and jumpers it names, for Show), dismiss (for a note that can be dismissed), replace (a damaged
-		part's id, for a new one in its place) }.
+		part's id, for a new one in its place), moment (of what began while the circuit ran: at which circuit time, or null where nobody knows) }.
 	*/
 	static #status_items() {
 		const items = [];
@@ -5730,7 +6000,7 @@ class App {
 			return names;
 		};
 		const add = (kind, title, list) => {
-			for (const item of list) items.push({ kind: kind, title: title, lines: [item.message], names: named(item), dismiss: null });
+			for (const item of list) items.push({ kind: kind, title: title, lines: [item.message], names: named(item), dismiss: null, moment: item.moment });
 		};
 		if (this.#storage_problem) add("warning", "Not saved", [{ message: this.#storage_problem.message }]);
 		if (this.#link_problem) items.push({ kind: "warning", title: "The link did not open", lines: [this.#link_problem], names: [], dismiss: () => this.#link_problem = null });
@@ -5738,8 +6008,8 @@ class App {
 		if (Runner.place === "page" && !this.#page_note_dismissed) items.push({ kind: "notice", title: "Runs on this page", lines: [this.#page_note()], names: [], dismiss: () => this.#page_note_dismissed = true });
 		if (this.status.failure) add("error", "Stopped", [this.status.failure]);
 		add("error", "Not simulated", this.status.errors);
-		for (const id of Damage.ids()) items.push({ kind: "damage", title: id + " is damaged", lines: [Damage.text(id), Damage.note], names: [id], dismiss: null, replace: id });
-		for (const id of Damage.left()) items.push({ kind: "warning", title: id + ": " + Damage.left_title.toLowerCase(), lines: [Damage.left_text(id)], names: [id], dismiss: null });
+		for (const id of Damage.ids()) items.push({ kind: "damage", title: id + " is damaged", lines: [Damage.text(id), Damage.note], names: [id], dismiss: null, replace: id, moment: Damage.since(id) });
+		for (const id of Damage.left()) items.push({ kind: "warning", title: id + ": " + Damage.left_title.toLowerCase(), lines: [Damage.left_text(id)], names: [id], dismiss: null, moment: Damage.since(id, true) });
 		add("warning", "Warning", this.status.warnings);
 		for (const note of this.#logic_notes.values()) add("warning", note.title, [note]);
 		// The breadboard's (roadmap step 5.3): its ratings that were passed, at their worst since the last edit, and the mistakes on it. Halves of a split rail may be meant to be apart, so that is a note.
@@ -5756,7 +6026,7 @@ class App {
 		return items;
 	}
 
-	// The status pill's list: each item with its message, Show (which selects what it names), for a damaged part a new one and, for a note, Dismiss.
+	// The status pill's list: each item with its message, Show (which selects what it names), the way back to when it began (look), for a damaged part a new one and, for a note, Dismiss.
 	static #render_status_list(panel) {
 		const list = this.#make("div", { class: "status_list", role: "list" }, []);
 		for (const item of this.#status_items()) {
@@ -5777,6 +6047,7 @@ class App {
 				show.classList.add("link");
 				actions.append(show);
 			}
+			if (item.moment !== undefined) actions.append(this.#moment_button(() => item.moment));
 			if (item.replace) actions.append(this.#replace_button(item.replace));
 			if (item.dismiss) {
 				const dismiss = this.#button("Dismiss", () => {
@@ -6290,6 +6561,11 @@ class App {
 		});
 		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Speed"]), speed]), this.#make('p', { class: "hint" }, ["Circuit time per second of yours. The scope shows five seconds of it."])]));
 		if (this.#clocks.length) panel.append(this.#render_clock(show_speed));
+		// On a phone this is the way to it (RewindView.js).
+		panel.append(this.#make("section", {}, [this.#make("div", { class: "row" }, [this.#button("Go back in time", () => {
+			Surfaces.close("settings");
+			RewindView.press();
+		}, "The slider over the run (G)")]), this.#make('p', { class: "hint" }, ["A slider over the whole run so far. The circuit shows as it was at any moment of it, and looking changes nothing. A change made there starts the run again from there."])]));
 		// What else is set here belongs to the circuit.
 		if (Viewing.on) return;
 		// Roadmap step 3.4: the circuit's temperature, as SPICE's TEMP; a change solves the circuit again from its operating point there.
@@ -6298,6 +6574,18 @@ class App {
 			settings.temperature = value;
 			this.changed("edit");
 		}, "The circuit's, " + range + ", as SPICE's: every part follows it, but one held at its own (in its panel). The models scale from " + Units.format(Physics.spice_celsius, "celsius") + ", their nominal temperature (TNOM), as ngspice scales them. Changed, the circuit starts again from its operating point there; a sweep can step it.", null, range)]));
+		// Whether parts warm up from their own power.
+		const heat = this.#make("select", { "aria-label": "Whether parts warm up from their own power" }, []);
+		for (const { value, label } of [{ value: '', label: "Off" }].concat(Heat.starts)) heat.append(this.#make("option", { value: value }, [label]));
+		heat.value = settings.heat || '';
+		heat.addEventListener("change", () => {
+			if (heat.value) settings.heat = heat.value;
+			else delete settings.heat;
+			this.changed("edit");
+		});
+		const heat_hint = this.#make('p', { class: "hint" }, []);
+		this.#live_fields.push({ element: heat_hint, read: () => Parts.heat_text(settings.heat) });
+		panel.append(this.#make("section", {}, [this.#make("label", { class: "field" }, [this.#make("span", {}, ["Heat"]), heat]), heat_hint]));
 		// Roadmap step 9.9: how the chip came out, where the circuit has transistors of one.
 		if (settings.corner || (this.compiled && ChipParts.used(this.compiled))) {
 			const corner = this.#make("select", { "aria-label": "The process corner" }, []);
@@ -6749,7 +7037,7 @@ class App {
 	*/
 	static #render_probes(section) {
 		const { head, box } = this.#section_head(section.heading, section.info);
-		const row = this.#make("div", { class: "row" }, []);
+		const row = this.#make("div", { class: section.words ? "row words" : "row" }, []);
 		for (const choice of section.choices) {
 			const on = Panel.choice_probes(this.document, choice).length > 0;
 			const button = this.#make("button", { type: "button", "aria-pressed": String(on) }, [choice.label]);

@@ -106,6 +106,35 @@ function tests(lookup) {
 			}
 		},
 		{
+			id: "sweep_corners",
+			group: "Sweep",
+			title: "The sizes of a transistor inside a chip, at every corner",
+			about: "However the chip came out, the same of its transistors can be stepped, and a sweep of a width finds what the circuit drawn with that width has.",
+			run: () => {
+				const checks = [];
+				const drawn = (corner, width) => {
+					const document = joined([["dc_voltage", { voltage: 1.8 }, ['D', "ground"]], ["dc_voltage", { voltage: 1.2 }, ['G', "ground"]], ["nmos_sky130", { width: width }, ['G', 'D', "ground", "ground"]]]);
+					if (corner !== "tt") document.settings.corner = corner;
+					document.probes.push({ id: "P1", kind: "current", part: "M1", terminal: 2 });
+					return document;
+				};
+				for (const corner of ["tt", "ff", "ss", "sf", "fs"]) {
+					const document = drawn(corner, 1e-6);
+					const names = [];
+					for (const { key } of curves.variables(document, circuit.compile(document))) names.push(key);
+					checks.push(same("What can be stepped, " + corner, names.join(", "), "temperature, V1.voltage, V2.voltage, M1.width, M1.length, M1.fingers, M1.parallel, M1.offset"));
+					const { result } = run(document, { trace: null, inner: { value: "M1.width", from: 1e-6, to: 3e-6, points: 3, scale: "linear" }, outer: null });
+					const alone = [];
+					for (const width of [1e-6, 2e-6, 3e-6]) {
+						const { compiled, engine } = operate(drawn(corner, width));
+						alone.push(read(engine, circuit.probe_terms(compiled, document.probes[0]).terms));
+					}
+					checks.push(worst("Its current at 1, 2 and 3 µm, " + corner, Array.from(result.curves[0].readings[0]), alone, 1e-6, 1e-12, "ampere"));
+				}
+				return checks;
+			}
+		},
+		{
 			id: "sweep_points",
 			group: "Sweep",
 			title: "Every point is the operating point at its value",

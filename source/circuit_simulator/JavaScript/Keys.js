@@ -20,7 +20,7 @@ class Keys {
 	static #walks = new Map([['.', [1, false]], [',', [-1, false]], ['>', [1, true]], ['<', [-1, true]], [':', [1, true]], [';', [-1, true]]]);
 	static #arrows = new Map([["arrowleft", [-1, 0]], ["arrowright", [1, 0]], ["arrowup", [0, -1]], ["arrowdown", [0, 1]]]);
 	// What a key still does while the footer covers the boards, alone and with Ctrl or ⌘ (covered).
-	static #covered = new Set([' ', 'n', 'u', 'i', 'l', 'j', '?', "escape", '/', 'b', 'v', 'h', 'w', 'p', 'm', 't']);
+	static #covered = new Set([' ', 'n', 'u', 'i', 'g', 'l', 'j', '?', "escape", '/', 'b', 'v', 'h', 'w', 'p', 'm', 't']);
 	static #covered_commands = new Set(['z', 'y', 's', 'c', 'v']);
 
 

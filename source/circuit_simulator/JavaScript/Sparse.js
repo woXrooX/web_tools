@@ -396,6 +396,15 @@ class Sparse {
 		return bytes;
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#starts, this.#rows, this.#undetermined, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#factored, this.#grown, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#marked_at, this.#made_from, this.#renewed, this.#stale, this.#all, this.#some, this.#active, this.#part, this.#block_of_position, this.#work, this.#side, this.#residual, this.#correction, this.#low, this.#visited, this.#path, this.#resume, this.#reached];
+	}
+
+	set privates(values) {
+		[this.#starts, this.#rows, this.#undetermined, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#factored, this.#grown, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#marked_at, this.#made_from, this.#renewed, this.#stale, this.#all, this.#some, this.#active, this.#part, this.#block_of_position, this.#work, this.#side, this.#residual, this.#correction, this.#low, this.#visited, this.#path, this.#resume, this.#reached] = values;
+	}
+
 
 	/////////// Helpers
 

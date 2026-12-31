@@ -170,7 +170,7 @@ class Library {
 		- ratings: its rating fields, in the same shape (the ratings a person sets from the part they picked), or for a
 		  vendor part the absolute maximum ratings of its datasheet (Models.js), each { key, label, value, unit, condition };
 		- model: its lines (Parts.model_lines); level: Parts.level, or null for a marker;
-		- sources: [{ label, text }], its model's, a vendor part's ratings', licence (roadmap step 4.1) and light's, an instrument's datasheet's
+		- sources: [{ label, text }], its model's, a vendor part's ratings', heat's (Parts.heat_source), licence (roadmap step 4.1) and light's, an instrument's datasheet's
 		  and its maker's other sources (Parts.instrument_sources), and for a block with a behavior its logic family's (roadmap step 6.9).
 		Every number in it is one of the definition's (Parts.js, a vendor part's model card in Models.js, SPICE's nominal
 		temperature in Physics.js), or of values: none is typed twice (Tests/library.js).
@@ -202,6 +202,7 @@ class Library {
 		const ratings = entry.ratings;
 		details.ratings = Parts.ratings.filter((rating) => typeof ratings[rating.key] === "number").map((rating) => ({ key: rating.key, label: rating.label, value: ratings[rating.key], unit: rating.unit, condition: rating.condition ? ratings[rating.condition] : null }));
 		details.sources.push({ label: "Model", text: entry.source }, { label: "Ratings", text: ratings.source });
+		if (entry.thermal) details.sources.push({ label: "Heat", text: Parts.heat_source(entry) });
 		if (entry.licence) details.sources.push({ label: "Licence", text: entry.licence });
 		if (entry.light) details.sources.push({ label: "Light", text: entry.light.source });
 		return details;

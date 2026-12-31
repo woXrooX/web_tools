@@ -136,12 +136,12 @@ class Engine {
 	static shortcuts = ["rest", "bypass"];
 
 	// The values of each kind of element that can change while it runs (set_values, changes) and between the points of a DC sweep (Curves.js); anything else about an element is its structure.
-	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], mutual: ["coupling"], line: [], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], winding: [], rotor: ["inertia", "brake", "weight"], field: [], driver_input: [], half_bridge: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], bsim4: ['w', 'l', "nf", 'm', "ad", "as", "pd", "ps", "nrd", "nrs", "delvto"], body: [], logic_input: [], logic_output: ["output"] };
+	static value_keys = { resistor: ["resistance"], track: ["resistance"], capacitor: ["capacitance"], inductor: ["inductance"], mutual: ["coupling"], line: [], source: ["waveform", "resistance"], supply: ["voltage", "current"], switch: ["closed"], contact: ["closed", "seed"], coil: [], hold: [], timing: [], winding: [], rotor: ["inertia", "brake", "weight"], field: [], heat: [], driver_input: [], half_bridge: [], diode: [], controlled: ["gain"], behavioral: [], bjt: [], mosfet: [], bsim4: ['w', 'l', "nf", 'm', "ad", "as", "pd", "ps", "nrd", "nrs", "delvto"], body: [], logic_input: [], logic_output: ["output"] };
 
 	// What else, beside its nodes, makes an element another circuit when it changes (changes): a model, and what a controlled or behavioral source reads and sets (roadmap steps 4.2 and 4.3).
-	static structure_keys = { mutual: ["inductors"], line: ["impedance", "delay"], coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], winding: ["resistance", "inductance", "rotor", "phase"], rotor: ["constant", "friction", "pole_pairs", "detent"], field: ["rotor"], driver_input: ["role", "driver"], half_bridge: ["data", "enable", "driver"], diode: ["model"], bjt: ["model"], mosfet: ["model"], bsim4: ["card", "device", "corner"], body: ["of"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
+	static structure_keys = { mutual: ["inductors"], line: ["impedance", "delay"], coil: ["resistance", "inductance", "inductance_operated", "operate_current", "release_current", "operate_delay", "release_delay"], contact: ["resistance", "insulation", "bounce", "coil", "when"], winding: ["resistance", "inductance", "rotor", "phase"], rotor: ["constant", "friction", "pole_pairs", "detent"], field: ["rotor"], heat: ["of", "stages", "cold"], driver_input: ["role", "driver"], half_bridge: ["data", "enable", "driver"], diode: ["model"], bjt: ["model"], mosfet: ["model"], bsim4: ["card", "device", "corner"], body: ["of"], controlled: ["output", "input", "sense", "ideal"], behavioral: ["output", "program"], logic_input: ["capacitance", "levels"], logic_output: ["net"] };
 
-	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, mutual: Mutual, line: Line, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, winding: Winding, rotor: Rotor, field: Field, driver_input: DriverInput, half_bridge: HalfBridge, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, bsim4: Bsim4, body: Body, logic_input: LogicInput, logic_output: LogicOutput };
+	static #kinds = { resistor: Resistor, track: Track, capacitor: Capacitor, inductor: Inductor, mutual: Mutual, line: Line, source: Source, supply: Supply, switch: Switch, contact: Contact, coil: Coil, hold: Hold, timing: Timing, winding: Winding, rotor: Rotor, field: Field, heat: Heat, driver_input: DriverInput, half_bridge: HalfBridge, diode: Diode, controlled: Controlled, behavioral: Behavioral, bjt: Bjt, mosfet: Mosfet, bsim4: Bsim4, body: Body, logic_input: LogicInput, logic_output: LogicOutput };
 
 	// How many rounds a DC solution gives relays to settle (#settle): enough for a chain of that many, each moving the next.
 	static #settle_rounds = 20;
@@ -234,6 +234,13 @@ class Engine {
 
 	// Backward Euler steps after the start and after every breakpoint (see the header; SPICE takes 1).
 	static #euler_after_breakpoint = 2;
+
+	/*
+		How the chips warm up at DC (#warm_up). itl: the iterations of a step; least and long: how short and how long it may be, but for the last, in seconds; most: how many there are at the most. apart: how much warmer than it was the first of the parts begins, in kelvin, the second half as much, and so on, so that no two are exactly alike.
+		What a step may do (#lands, #reach). trust: by what part of the way that its start points out it may end elsewhere, and a kelvin more; carried: how many times as large it may make a difference between parts; slight: within how many kelvins a power that comes and goes as a whole does so at one temperature, where a transistor's
+		grows by a factor of e in 14.
+	*/
+	static #warming = { itl: 20, least: 1e-7, long: 1000, most: 1000, carried: 2, trust: 0.5, slight: 1, apart: 1e-3 };
 
 
 	/////////// APIs
@@ -356,8 +363,8 @@ class Engine {
 	// What the solves write down what they do into (SolveNotes.js, roadmap step 9.5), or null.
 	notes = null;
 
-	// The entries of a small signal's equations that come a delay late (stamp_delayed).
-	#delayed = [];
+	// The entries of a small signal's equations that follow its frequency in a way of their own (stamp_response).
+	#responses = [];
 	// The devices that are stored in columns, by their classes (bank), and what every device adds to the equations (Terms.js; roadmap step 9.8).
 	#banks = new Map();
 	#terms = new Terms();
@@ -402,7 +409,7 @@ class Engine {
 		// The entries that stamp found in the last load, in the order of its calls, and how many calls this one had so far.
 		stamped: { count: 0, rows: [], columns: [], slots: [] },
 		// The devices that have one of these methods, in the netlist's order, by its name.
-		having: { sync: [], relax: [], event: [], accept: [], breakpoint_after: [] },
+		having: { sync: [], relax: [], event: [], accept: [], breakpoint_after: [], warm: [] },
 		entry_rows: [],
 		entry_columns: [],
 		// Of each device, where its states begin; and what the devices that load themselves reserved, by their place (both for Resting.js).
@@ -435,6 +442,8 @@ class Engine {
 	#shorter = 1;
 	// For a solve that goes on as long as it gets somewhere (#patient_stepping), which unknowns moved in its present ITL2 iterations and in those before them: { moved, before }. null for every other solve.
 	#patient = null;
+	// The parts whose step of the warm-up begins, until its first iteration has told whether it is short enough (#reach), null outside of that.
+	#outset = null;
 	// How a run's steps go.
 	#steps = {
 		at_breakpoint: true,
@@ -449,6 +458,10 @@ class Engine {
 		least: 0,
 		least_until: 0,
 		saved_step: Infinity,
+		// The times that no time point goes past: the one that cut was given, and that of the present advance; and where the run parted for this one (advance).
+		cut: Infinity,
+		until: Infinity,
+		parted: null,
 		ready: false,
 		scheduled: [],
 		euler_steps: 0
@@ -778,10 +791,18 @@ class Engine {
 		this.#put(this.matrix.right + row, value);
 	}
 
-	// An entry of a small signal's equations that is e^(−s delay) times a value: what the column's unknown was a delay before (Line). Only in mode "ac", where the matrix has the others.
-	stamp_delayed(row, column, value, delay) {
+	// An entry of a small signal's equations that is neither constant nor s or 1 / s times a number: at gives it for an angular frequency, as [real, imaginary]. Only in mode "ac", where the matrix has the others.
+	stamp_response(row, column, at) {
 		if (row < 0 || column < 0) return;
-		this.#delayed.push({ row: row, column: column, value: value, delay: delay });
+		this.#responses.push({ row: row, column: column, at: at });
+	}
+
+	// All that a device adds which says it itself (adds): { rows, columns, values }.
+	stamp_all({ rows, columns, values }) {
+		for (let at = 0; at < rows.length; at++) {
+			if (columns[at] < 0) this.stamp_rhs(rows[at], values[at]);
+			else this.stamp(rows[at], columns[at], values[at]);
+		}
 	}
 
 	stamp_conductance(a, b, conductance) {
@@ -855,6 +876,63 @@ class Engine {
 		if (this.order === 1) return { growth: this.step * rate, slope: this.step };
 		if (this.#gear) return { growth: (rate + this.#weights[1] * grown) / this.#weights[0], slope: 1 / this.#weights[0] };
 		return { growth: this.step * (rate + before) / 2, slope: this.step / 2 };
+	}
+
+	/*
+		For a device that asks what others add to the equations (Heat.js), by their places in the netlist. adds: before the equations are laid out, in its link, their additions as [{ row, column }], column -1 for a right-hand side.
+		added: how much each comes to in the load that is under way, or came to in the last one, into values. A device that stamps its own says both itself (adds and added), or can't be asked.
+	*/
+	adds(index) {
+		const device = this.devices[index];
+		if (!device.load) return this.#terms.declared(index);
+		if (!device.adds) throw new Error(device.id + " does not say what it adds to the equations.");
+		const additions = [];
+		for (const [at, row] of device.adds.rows.entries()) additions.push({ row: row, column: device.adds.columns[at] });
+		return additions;
+	}
+
+	added(index, values) {
+		const device = this.devices[index];
+		if (device.load) values.set(device.added(this));
+		else this.#terms.amounts(index, values);
+	}
+
+	/*
+		What added would give at another temperature, kelvin, and at the same voltages, into values; back is the one that the device has. false where it holds a voltage back (limited), so that its tangent is not the one at the solution's
+		voltages: worked out once more it goes on to another. All that it keeps is as it was then.
+	*/
+	added_at(index, kelvin, back, values) {
+		const device = this.devices[index];
+		const { bank, place } = device;
+		if (!bank) {
+			if (device.held) return false;
+			device.heat_to(this, kelvin);
+			this.added(index, values);
+			device.heat_to(this, back);
+			return true;
+		}
+		const { notes, limited, unconverged } = this;
+		const card = bank.cards[place];
+		const kept = bank.keep([place], 1);
+		const terms = [];
+		this.#terms.keep(index, terms);
+		const [from, to] = [this.#setup.state_starts[index], this.#setup.state_starts[index + 1]];
+		const states = this.state0.slice(2 * from, 2 * to);
+		const slopes = this.#of_state.slopes.slice(from, to);
+		this.notes = null;
+		device.heat_to(this, kelvin);
+		bank.kind.evaluate(this, bank, [place], 1);
+		this.#terms.amounts(index, values);
+		// The voltages are the first of what keep has.
+		let there = true;
+		for (const [at, name] of bank.kind.columns.numbers.slice(0, bank.kind.limited).entries()) if (bank.numbers[name][place] !== kept[at]) there = false;
+		bank.cards[place] = card;
+		bank.put_back([place], 1, kept);
+		this.#terms.put_back(index, terms, 0);
+		this.state0.set(states, 2 * from);
+		this.#of_state.slopes.set(slopes, from);
+		Object.assign(this, { notes: notes, limited: limited, unconverged: unconverged });
+		return there;
 	}
 
 	// One device's part of a load, by its place in the netlist, for the notes of a solve (SolveNotes.load): it tells them what it works with, and they hear of every entry that it adds to.
@@ -950,7 +1028,7 @@ class Engine {
 		const settled = this.#settle(false);
 		if (!settled.ok) return settled;
 		for (const device of this.devices)
-			if (device instanceof Rotor && device.adrift) return this.#fail(device.unsteady);
+			if (device.adrift) return this.#fail(device.unsteady);
 		for (const device of this.devices)
 			if (device.sweep_accept) device.sweep_accept();
 		return { ok: true };
@@ -958,8 +1036,8 @@ class Engine {
 
 	/*
 		The circuit's equations for a small signal around the operating point just solved (roadmap step 8.1): the matrix is
-		constant + s rates + sums / s, each a list of values on one pattern, { size, starts, rows, constant, rates, sums, delays }, in
-		compressed columns (Sparse.pattern), and with delays, [{ row, column, value, delay }], value e^(−s delay) more for each. Every device stamps the tangent that it gives Newton-Raphson, three times: with
+		constant + s rates + sums / s, each a list of values on one pattern, { size, starts, rows, constant, rates, sums, responses }, in
+		compressed columns (Sparse.pattern), and with responses, [{ row, column, at }], what at gives for its frequency more for each (stamp_response). Every device stamps the tangent that it gives Newton-Raphson, three times: with
 		each charge and flux held, with their rates s times them, and with what sums a rate over time, a stepper's angle.
 		For the last two s is so large, or so small, that nothing else is left of the sum in double precision but the
 		constant part, which is taken away: 2^100 is exact to divide by, and leaves each capacitance its own digits.
@@ -974,7 +1052,7 @@ class Engine {
 		for (const [rate, sum] of [[0, 0], [far, 0], [0, far]]) {
 			this.rate = rate;
 			this.sum = sum;
-			this.#delayed = [];
+			this.#responses = [];
 			this.#load();
 			parts.push(this.matrix.values.slice());
 		}
@@ -984,7 +1062,7 @@ class Engine {
 			rates[slot] = (rates[slot] - constant[slot]) / far;
 			sums[slot] = (sums[slot] - constant[slot]) / far;
 		}
-		return { size: this.unknowns, starts: this.matrix.pattern.starts, rows: this.matrix.pattern.rows, constant: constant, rates: rates, sums: sums, delays: this.#delayed };
+		return { size: this.unknowns, starts: this.matrix.pattern.starts, rows: this.matrix.pattern.rows, constant: constant, rates: rates, sums: sums, responses: this.#responses };
 	}
 
 	/*
@@ -1029,20 +1107,29 @@ class Engine {
 	/*
 		Solves forward in circuit time until now reaches until (the last time point may pass it) or stop, or until the wall
 		clock passes deadline (performance.now() milliseconds), checked before each time point. The time points themselves
-		never look at until or deadline. Returns { ok, time } or { ok: false, message }.
+		never look at until or deadline. Returns { ok, time, parted } or { ok: false, message }.
+		exact: the one that would pass until ends there, as after cut. parted: then the time point before it, from which on the run goes another way than without that, else null; and no deadline counts any more.
 	*/
-	advance(until, deadline = Infinity) {
+	advance(until, deadline = Infinity, exact = false) {
 		if (this.failure) return this.failure;
 		if (!this.#steps.ready) return this.#fail("No operating point yet.");
 		if (this.options.rest && this.#resting === null && this.options.solver === "sparse" && this.unknowns >= Resting.smallest) this.#resting = this.#make_resting();
 		this.mode = "tran";
 		this.starting = false;
-		while (this.now < until && this.now < this.stop) {
-			if (deadline !== Infinity && performance.now() > deadline) break;
+		this.#steps.until = exact ? until : Infinity;
+		this.#steps.parted = null;
+		const end = exact ? until - this.min_step : until;
+		while (this.now < end && this.now < this.stop) {
+			if (deadline !== Infinity && this.#steps.parted === null && performance.now() > deadline) break;
 			const result = this.#time_point();
 			if (!result.ok) return result;
 		}
-		return { ok: true, time: this.now };
+		return { ok: true, time: this.now, parted: this.#steps.parted };
+	}
+
+	// The time point from which the last one was reached, or from which the next one sets out while it is solved.
+	get came_from() {
+		return this.#taken === null || this.time > this.now ? this.now : this.#taken.from;
 	}
 
 	// A time the solver must land on exactly, such as a moment when a switch will change. Those that have passed are forgotten.
@@ -1052,6 +1139,11 @@ class Engine {
 			if (scheduled > this.now && scheduled !== time) ahead.push(scheduled);
 		if (time > this.now) ahead.push(time);
 		this.#steps.scheduled = ahead;
+	}
+
+	// The time point that would go past a time ends there instead, or up to min_step sooner, once all has been tried that would have been without that: the run goes there as it would have gone anyway. For one time at once.
+	cut(time) {
+		this.#steps.cut = time;
 	}
 
 	// A switch changes at the present circuit time: a breakpoint, so the next step restarts at order 1 with a small step.
@@ -1225,6 +1317,15 @@ class Engine {
 		return { kcl: kcl, power: Math.abs(power) / (this.options.reltol * power_scale + this.options.abstol * volts) };
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#responses, this.#banks, this.#terms, this.#rows, this.#of_unknown, this.#of_state, this.#setup, this.#digits, this.#states, this.#history, this.#next, this.#saved, this.#began, this.#taken, this.#used, this.#partly, this.#gshunt, this.#shorter, this.#patient, this.#outset, this.#steps, this.#gear, this.#weights, this.#resting];
+	}
+
+	set privates(values) {
+		[this.#responses, this.#banks, this.#terms, this.#rows, this.#of_unknown, this.#of_state, this.#setup, this.#digits, this.#states, this.#history, this.#next, this.#saved, this.#began, this.#taken, this.#used, this.#partly, this.#gshunt, this.#shorter, this.#patient, this.#outset, this.#steps, this.#gear, this.#weights, this.#resting] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -1357,6 +1458,7 @@ class Engine {
 		this.unconverged = false;
 		this.undefined_source = null;
 		this.#setup.stamped.count = 0;
+		for (const device of this.#setup.having.warm) device.warm(this);
 		if (this.#in_part) {
 			this.#resting.load(this);
 			return;
@@ -1401,10 +1503,11 @@ class Engine {
 		singular: at the first iteration, so the circuit's own equations are; met later, it is the linearization Newton
 		wandered to, and the solve only failed (roadmap step 4.8). unknown names the unknown either way.
 		Every ITL4 iterations, and in a run also where nothing but currents is off, it looks at the equations themselves, and is done where they hold exactly (#exact).
+		warming: for the notes, for how long the parts warm up in it, in seconds (#warm_up), or null.
 	*/
-	#newton(limit) {
+	#newton(limit, warming = null) {
 		if (this.notes === null) return this.#iterate(limit);
-		this.notes.begin(this, this.#gshunt);
+		this.notes.begin(this, this.#gshunt, warming);
 		const result = this.#iterate(limit);
 		this.notes.ended(result.ok);
 		return result;
@@ -1495,6 +1598,13 @@ class Engine {
 			const moved = part < 1 || this.matrix.held || (this.limited && this.matrix.faint) ? 2 : this.#moved();
 			moved_little = moved === 0;
 			still = moved < 2;
+			// A step of the warm-up that is too long for where it begins needs no other iteration.
+			if (this.#outset !== null) {
+				const reach = this.#reach(this.#outset);
+				if (reach === null) return { ok: false, singular: false, unknown: -1 };
+				for (const [at, part] of this.#outset.entries()) part.led = reach[at];
+				this.#outset = null;
+			}
 			// Whether it may be rounding that moves a voltage by more than the tolerances allow. Asked once in ITL4 iterations, just before the look at the equations, as it takes a solve more.
 			let blunt = false;
 			if (moved > 0 && this.mode === "tran" && !this.#digits.whole && (iteration + 2) % options.itl4 === 0 && !this.limited && !this.matrix.held) {
@@ -1828,13 +1938,25 @@ class Engine {
 	*/
 	#settle(only_operate) {
 		const rounds = this.coupling ? Engine.#logic_rounds : Engine.#settle_rounds;
+		// Whether every part is as warm as the present solution has it, and whether any has warmed up.
+		let settled = this.#setup.having.warm.length === 0;
+		let warmed = false;
 		for (let round = 0; round < rounds; round++) {
 			let moved = false;
 			for (const device of round < Engine.#settle_rounds ? this.devices : [])
-				if ((device instanceof Coil || device instanceof Rotor || device instanceof Field || device instanceof DriverInput) && device.settle(this, only_operate)) moved = true;
+				if ((device instanceof Coil || device instanceof Rotor || device instanceof Field || device instanceof DriverInput) && device.settle(this, only_operate, warmed)) moved = true;
 			if (this.coupling && this.coupling.settle(this)) moved = true;
 			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
+			// Where all of that stays as it is, the parts' own heat comes in, and what that moves has its turn once more.
+			if (!moved && !settled) {
+				const warm = this.#warm_up();
+				if (!warm.ok) return this.#fail(warm.singular ? this.#singular_message(warm.unknown) : "No DC operating point: Newton-Raphson did not converge once the parts had warmed up.", warm.unknown);
+				settled = true;
+				warmed = true;
+				continue;
+			}
 			if (!moved) break;
+			settled = this.#setup.having.warm.length === 0;
 			const before = this.solution.slice();
 			let result = this.#solve_again();
 			if (!result.ok && this.#strand()) {
@@ -1847,9 +1969,114 @@ class Engine {
 		return { ok: true };
 	}
 
-	// The DC solution from the present one, after a state changed (#settle).
-	#solve_again() {
-		let result = this.#newton(this.options.itl1);
+	/*
+		At DC every part that warms up from its own power (Heat.js) goes from the temperature that it has to the one at which it stays, while all else follows it at once. There may be more than one such temperature, as where transistors share a current and the warmest takes more and more of it. So the parts go there on the way that they
+		take in time, each of their stages as in a run, in steps that warm none of them by much (Heat.within). Once all are as near to the end as that, a last one takes them all the way. A step that is too long for where it begins (#reach), or that ends elsewhere (#lands), is done again, shorter. Where even the shortest finds no solution the voltages have no way on from there, as in a
+		latch that flips: then it ends wherever there is one, and is made longer until there is. Where a part ends hotter than its model holds, or no end is found, the circuit has no steady state with its parts warm, and all of them are cold.
+		Returns { ok: true } or a failure.
+	*/
+	#warm_up() {
+		const { least, long, most, apart } = Engine.#warming;
+		const parts = [];
+		for (const part of this.#setup.having.warm)
+			if (part.sets_out(this, apart / (parts.length + 1))) parts.push(part);
+		if (parts.length === 0) return { ok: true };
+		// The longest step that may end where it should, as the last ones tell, in seconds.
+		let longest = long;
+		let settled = false;
+		for (let step = 0; step < most; step++) {
+			let time = Infinity;
+			for (const part of parts) time = Math.min(time, part.within(this));
+			if (time === 0) break;
+			if (time === Infinity) {
+				settled = this.#warm(parts, Infinity, false);
+				if (settled) break;
+			}
+			time = Math.min(time, longest);
+			if (this.#warm(parts, time, false)) longest = Math.min(long, 2 * longest);
+			else if (longest > least) longest = Math.max(least, time / 4);
+			else {
+				let taken = this.#warm(parts, time, true);
+				while (!taken && time < Infinity) {
+					time = time < long ? 10 * time : Infinity;
+					taken = this.#warm(parts, time, true);
+				}
+				if (!taken) break;
+			}
+		}
+		let hot = false;
+		for (const part of parts)
+			if (part.hot(this)) hot = true;
+		if (settled && !hot) return { ok: true };
+		for (const part of parts) part.strand(!hot || part.hot(this));
+		return this.#solve_again();
+	}
+
+	// A step of that, of so many seconds. leaps: whether it may end anywhere. Returns whether it is taken; where it is not, all is as it was.
+	#warm(parts, seconds, leaps) {
+		const before = this.solution.slice();
+		for (const part of parts) part.go(this, seconds);
+		if (!leaps) this.#outset = parts;
+		const result = leaps ? this.#solve_again(seconds) : this.#newton(Engine.#warming.itl, seconds);
+		this.#outset = null;
+		const taken = result.ok && (leaps || this.#lands(parts));
+		for (const part of parts) part.stay(taken);
+		if (taken) return true;
+		this.solution.set(before);
+		this.#sync();
+		return false;
+	}
+
+	// Whether the step just solved ends where time takes the parts, and not at another of its ends (#reach): each is about where the step's start pointed.
+	#lands(parts) {
+		for (const part of parts)
+			if (Math.abs(part.moved(this) - part.led) > Engine.#warming.trust * Math.abs(part.led) + 1) return false;
+		return this.#reach(parts) !== null;
+	}
+
+	/*
+		How far the powers at the start of a step take each part in it, in kelvin, by how the powers follow the temperatures at the present solution; or null where the step is too long for that. A long step has more than one end where parts share a current: a difference between these grows in time, but a step too long for that turns it
+		around, and it ends at a balance that the slightest difference upsets, or lets the wrong one win. That shows in what a kelvin more in one part's equation does to all the temperatures, W = (I − S ∂P/∂T)^-1, with S how much warmer each gets in the step for a watt more at its end. The matrix has its factors still.
+		- It makes no difference between the parts many times as large as it was (Heat.carries).
+		- W is positive definite, as for a step of no length, and is not where a difference is turned around: all its pivots are above 0, taken in the order of their size as it is not quite symmetric. For the last step this says that the steady state holds. A pivot just below 0 is that of a power that jumps at one temperature, as a
+		  regulator's may where it shuts itself down: it comes and goes, and that holds the part there too.
+		It has to hold where the step begins, which its first iteration tells (#iterate), and where it ends.
+	*/
+	#reach(parts) {
+		const { carried, slight } = Engine.#warming;
+		// W, each column what one part does to all.
+		const columns = [];
+		const reach = new Array(parts.length).fill(0);
+		const rhs = new Float64Array(this.unknowns);
+		const answer = new Float64Array(this.unknowns);
+		for (const [at, part] of parts.entries()) {
+			rhs.fill(0);
+			rhs[part.branch] = 1;
+			if (this.matrix.solve(rhs, answer, true, true) !== null) return null;
+			const column = [];
+			for (const [index, other] of parts.entries()) {
+				column.push(answer[other.branch]);
+				reach[index] += answer[other.branch] * part.told;
+			}
+			if (part.carries(column[at]) > carried) return null;
+			columns.push(column);
+		}
+		const left = new Set(parts.keys());
+		while (left.size > 0) {
+			let at = -1;
+			for (const place of left)
+				if (at < 0 || columns[place][place] > columns[at][at]) at = place;
+			if (!(columns[at][at] * parts[at].fed > -slight)) return null;
+			left.delete(at);
+			for (const column of left)
+				for (const row of left) columns[column][row] -= columns[column][at] / columns[at][at] * columns[at][row];
+		}
+		return reach;
+	}
+
+	// The DC solution from the present one, after a state changed (#settle), or with parts that warm up for so many seconds (#warm), null for none.
+	#solve_again(warming = null) {
+		let result = this.#newton(this.options.itl1, warming);
 		if (!result.ok && !result.singular) result = this.#gmin_stepping();
 		if (!result.ok && !result.singular) result = this.#source_stepping();
 		if (!result.ok && !result.singular) result = this.#patient_stepping();
@@ -2020,13 +2247,25 @@ class Engine {
 				continue;
 			}
 			// An output of the logic changes inside the step: again, to end there, a breakpoint (roadmap step 6.5).
-			const met = this.coupling ? this.coupling.meet(this) : Infinity;
+			const { cut, until } = this.#steps;
+			const bound = cut > this.now + this.min_step ? Math.min(cut, until) : until;
+			const met = this.coupling ? this.coupling.meet(this, Math.min(this.time, bound)) : Infinity;
 			if (this.coupling && this.coupling.failure) return this.#fail(this.coupling.failure.message);
-			if (met < this.time) {
+			if (met < Math.min(this.time, bound)) {
 				step = met - this.now;
 				longest = step;
 				lands = this.coupling.breaks;
 				if (lands) breakpoint = met;
+				continue;
+			}
+			// It would go past a time that no time point may: again, to end there.
+			if (bound < this.time) {
+				if (bound !== cut && this.#steps.parted === null) this.#steps.parted = this.now;
+				this.#steps.saved_step = step;
+				step = bound - this.now;
+				longest = step;
+				lands = true;
+				breakpoint = bound;
 				continue;
 			}
 			// Accepted. Try order 2 after an order 1 point, as dctran.c does, once the backward Euler steps are done.
@@ -2246,6 +2485,7 @@ class Engine {
 			by_rate_power = Engine.#surely * (order === 1 ? allowed : allowed * allowed);
 			by_amount_power = by_rate_power * allowed;
 		}
+		for (const device of this.#setup.having.warm) allowed = Math.min(allowed, device.longest(this, order));
 		return allowed;
 	}
 }

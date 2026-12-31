@@ -1558,6 +1558,15 @@ class BehaviorMachine {
 		this.value = every & ~this.unknown & all;
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#program, this.#memories, this.#doubt, this.#wrote, this.#writes, this.#blurred, this.#levels, this.#sure, this.#changed, this.#turned, this.#left, this.#clock, this.#kept, this.#clocked, this.#trial, this.#pulses, this.#latched, this.#on_edge];
+	}
+
+	set privates(values) {
+		[this.#program, this.#memories, this.#doubt, this.#wrote, this.#writes, this.#blurred, this.#levels, this.#sure, this.#changed, this.#turned, this.#left, this.#clock, this.#kept, this.#clocked, this.#trial, this.#pulses, this.#latched, this.#on_edge] = values;
+	}
+
 
 	/////////// Helpers
 

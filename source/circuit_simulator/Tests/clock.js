@@ -575,7 +575,7 @@ function tests(lookup) {
 					const name = found(example(id).document);
 					if (name !== "none") theirs.push(id + ' ' + name);
 				}
-				checks.push(same("The examples with a clock", theirs.join(", "), "stepper CLK, astable U1, flasher U1, counter CLK1, glitches CLK, contention CLK, adders CLK1, clock CLK, chips U1, eeprom CLK1, computer CLK, computer_debug CLK, computer_stepper OSC, computer_boards CLK, computer_transistors CLK, mixed_signal CLK1"));
+				checks.push(same("The examples with a clock", theirs.join(", "), "stepper CLK, astable U1, flasher U1, counter CLK1, glitches CLK, contention CLK, going_back CLK, adders CLK1, clock CLK, chips U1, eeprom CLK1, computer CLK, computer_debug CLK, computer_stepper OSC, computer_boards CLK, computer_transistors CLK, mixed_signal CLK1"));
 				const beside = ["logic_clock", {}, ["out"]];
 				checks.push(same("A net named clk, and a clock beside it", found(joined([beside, ["logic_input", {}, ["clk"]]])), "clk"));
 				checks.push(same("One named CLK2", found(joined([beside, ["logic_input", {}, ["CLK2"]]])), "CLK1"));

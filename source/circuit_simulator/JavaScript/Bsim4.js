@@ -662,6 +662,15 @@ class Bsim4 {
 		return sources;
 	}
 
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#own, this.#kelvin, this.#drain, this.#source, this.#bulk, this.#beside_drain, this.#beside_source, this.#resistances, this.#state, this.#swept];
+	}
+
+	set privates(values) {
+		[this.#own, this.#kelvin, this.#drain, this.#source, this.#bulk, this.#beside_drain, this.#beside_source, this.#resistances, this.#state, this.#swept] = values;
+	}
+
 
 	/////////// Helpers
 
@@ -719,5 +728,14 @@ class Body {
 	// voltage: the bulk minus the source; current: into the bulk; second: the transistor's gone_over; currents: none of its own.
 	measure(engine) {
 		return { voltage: engine.voltage(this.nodes[0]) - engine.voltage(this.nodes[1]), current: this.#transistor.bulk_current(engine), second: this.#transistor.gone_over, currents: [0, 0], power: 0 };
+	}
+
+	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
+	get privates() {
+		return [this.#of, this.#transistor];
+	}
+
+	set privates(values) {
+		[this.#of, this.#transistor] = values;
 	}
 }

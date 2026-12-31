@@ -92,7 +92,9 @@ const circuits = [
 	{ id: "tolerances" },
 	{ id: "spectrum" },
 	{ id: "noise" },
-	{ id: "spice_amplifier" }
+	{ id: "spice_amplifier" },
+	// A netlist holds each part at the temperature that its own power has warmed it up to at rest, so here a run begins there and stays there.
+	{ id: "heat", change: (document) => { document.settings.heat = "warm"; }, probes: [["power", "U1"], ["power", "Q2"], ["current", "Q1", 1]] }
 ];
 
 /*
@@ -862,8 +864,12 @@ function tests(lookup) {
 							if (net && !nets.includes(net)) nets.push(net);
 						probes.push({ terms: terms, high: high, low: low });
 					}
-					const { offers, problem } = subcircuits.offers(written.text);
-					if (/^A\.|\nA\./.test(written.text)) {
+					// The reader takes a part's own temperature (TEMP), and none that counts from the circuit's (DTEMP), which a part that has warmed up is written with.
+					const [start, ...rises] = written.text.split(" dtemp=");
+					let text = start;
+					for (const rest of rises) text += " temp=" + (document.settings.temperature + Number.parseFloat(rest)) + rest.replace(/^\S+/, '');
+					const { offers, problem } = subcircuits.offers(text);
+					if (/^A\.|\nA\./.test(text)) {
 						refused++;
 						if (!/XSPICE/.test(problem)) checks.push(says(id + ", with digital parts, is refused", problem, "XSPICE"));
 						continue;
@@ -873,7 +879,7 @@ function tests(lookup) {
 						continue;
 					}
 					if (!probes.length) continue;
-					const block = as_block(written.text, nets, document.settings.options, document.settings.temperature);
+					const block = as_block(text, nets, document.settings.options, document.settings.temperature);
 					if (block.problem) {
 						checks.push(check(id, false, block.problem, "a block"));
 						continue;
