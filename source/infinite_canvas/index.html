@@ -813,13 +813,8 @@
 	<button type="button" class="icon" id="copy_button" aria-label="Copy" title="Copy the selection (Ctrl + C)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/copy.svg#svg"></use></svg></button>
 	<button type="button" class="icon" id="paste_button" aria-label="Paste" title="Paste (Ctrl + V)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/paste.svg#svg"></use></svg></button>
 	<span class="space"></span>
-	<div class="header_actions">
-		<button type="button" class="menu_row" id="open_button" title="Open a saved .json canvas"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open</button>
-		<button type="button" class="menu_row" id="save_button" title="Save as .json (Ctrl + S)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/save.svg#svg"></use></svg>Save</button>
-		<button type="button" class="menu_row" id="png_button" aria-expanded="false" aria-controls="export_menu" title="Export the selection, or the whole board"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export</button>
-	</div>
 	<button type="button" id="style_button" aria-pressed="true" title="Show the style beside the board">Style</button>
-	<button type="button" class="icon" id="menu_button" aria-label="More" aria-expanded="false" aria-controls="main_menu" title="More"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
+	<button type="button" class="icon" id="menu_button" aria-label="More" aria-expanded="false" aria-controls="main_menu" title="Open, save, export"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
 </header>
 <input type="file" id="file_input" accept=".json,application/json" hidden>
 
@@ -978,7 +973,7 @@
 
 <section class="pane footer_pane format_pane" id="format_pane" aria-label="Format for AI" hidden>
 	<div class="pane_side panel">
-		<p>Give this to an AI, then ask it to explain something as a board. Save its reply as a .json file and use Open.</p>
+		<p>Give this to an AI, then ask it to explain something as a board. Save its reply as a .json file and use Open, in ⋯ above.</p>
 		<div class="row">
 			<button type="button" class="on" id="format_copy">Copy</button>
 			<button type="button" id="format_download" title="The same text with skill front matter; save it as SKILL.md to use it as a skill">Download .md</button>
@@ -1012,6 +1007,9 @@
 </section>
 
 <section class="menu more_menu panel" id="main_menu" aria-label="More" hidden>
+	<button type="button" class="menu_row" id="open_button" title="Open a saved .json canvas"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open…</button>
+	<button type="button" class="menu_row" id="save_button" title="Save as .json (Ctrl + S)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/save.svg#svg"></use></svg>Save</button>
+	<button type="button" class="menu_row" id="png_button" aria-expanded="false" aria-controls="export_menu" title="Export the selection, or the whole board"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export…</button>
 	<div class="rule"></div>
 	<button type="button" class="menu_row danger" id="clear_button"><svg class="glyph" aria-hidden="true"><use href="../../SVG/trash.svg#svg"></use></svg>Clear the board</button>
 	<div class="rule"></div>
@@ -1185,7 +1183,7 @@
 		Changed (the owner's wish, 2026-12-31; on 2026-12-11 this tool was to keep its own layout): the page is split into panes, as circuit_simulator's is: the header; the tools at the left, the board, its style at the right; and a footer that is used like a window, with hide, minimize, maximize and a height that is dragged. Until then a sidebar of 224px at the left held all of it, which left the board 166px on a phone. The board has 67 % of a window of 1440 × 900 (81 % without the style; before 81 %), 80 % at 820 × 1180 (before 70 %) and 68 % at 390 × 844 (before 41 %).
 		Decided with it: the style stays beside the board while nothing is selected, where circuit_simulator's comes with the selection. Something is selected and let go all the time here: the board would change its size with every tap, and the pane would cover what was tapped at the right. Its ✕ hides it, and Style in the header brings it back. Below 840px it is the footer's first tab, and a selection never opens it.
 		Decided with it: the icon library, the background and the format for AI are tabs of the footer. The library was a card over the board that closed with each pick; now it stays, so that several icons are placed one after the other. The background was a menu, and the format a dialog. Nothing is open after a reload, so that the board has the room.
-		Decided with it: zoom, Fit and Snap are in the footer's row at the right, and over the board while the footer is hidden. Clear is in ⋯, where a finger that wants Export does not meet it.
+		Decided with it: zoom, Fit and Snap are in the footer's row at the right, and Clear is in ⋯. Open, Save and Export were in the header, and only on a phone in ⋯; later that day they moved there at every width, as in circuit_simulator (the owner's wish). A line stands between them and Clear, which has Undo.
 		Decided with it: no site bar, as in circuit_simulator; ⋯ links back to web_tools.
 		Changed (the owner's wish, 2026-12-31): the styles and the script of the panes, which were in this file for a day, are shared by all tools with a canvas, so that what is improved in one is improved in the others. They are asked for with ?v= and a number, since a browser keeps a file for ten minutes and longer, and an old one would leave a new page unstyled (the header of Panes.js).
 		Kept: the board menu as it was. That each circuit has its own Duplicate and Delete is for circuit_simulator only (the owner, 2026-12-30).
@@ -7119,7 +7117,7 @@
 			"",
 			"- Put the whole board in a single ```json code block. Explanation can go outside the block.",
 			"- Plain JSON only: no comments, no trailing commas, double-quoted keys and strings.",
-			"- The user saves the reply as a .json file and uses Open; it becomes a new board. Text around the code block is ignored.",
+			"- The user saves the reply as a .json file and uses Open, in ⋯ at the top right; it becomes a new board. Text around the code block is ignored.",
 			"- Choose the elements that fit what you are explaining (see \"Choosing elements\"), and lay the board out so it reads on its own without your prose.",
 			"",
 			"## Choosing elements",
