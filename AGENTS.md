@@ -23,7 +23,7 @@ Read this file before making any change. It is the single place for repo-wide ru
 1. Create `source/<tool_name>/index.html`.
 2. Copy the `<head>` pattern from an existing tool: favicon links, `theme-color`, a `title` and a `meta description`, and `../../styles/core.css`.
 3. Start the body with the shared `site_bar` navigation, unless the owner has decided otherwise for the tool (see Decisions). A tool with a canvas has the panes instead (see "Design"), and its ⋯ menu links back to web_tools.
-4. Add the tool to the list in the root `index.html`, alphabetically and ignoring case, with a line under its name that says what it does: one sentence in plain words that starts with a verb, about 45 characters at most, so that it stays on one line on a phone.
+4. Add the tool to the list in the root `index.html`, alphabetically and ignoring case.
 
 ## SVGs
 
