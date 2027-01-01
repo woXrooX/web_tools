@@ -77,7 +77,7 @@ class Camera {
 
 	static start(canvas) {
 		this.canvas = canvas;
-		this.context = canvas.getContext("2d");
+		this.context = new Layers(canvas);
 		this.read_colors();
 		this.resize();
 	}
@@ -96,6 +96,13 @@ class Camera {
 		Camera.fonts = fonts;
 		Camera.#caption_widths = new Map();
 		Camera.#scale_colors = Camera.#scale(colors);
+	}
+
+	// Draws a scene on the screen, where only what is new in it is painted (Layers.js).
+	static show(scene) {
+		this.context.begin();
+		this.draw(scene);
+		this.context.finish();
 	}
 
 	/*
@@ -142,11 +149,7 @@ class Camera {
 		this.left = canvas.offsetLeft;
 		this.width = rect.width;
 		this.height = rect.height;
-		const width = Math.max(1, Math.round(rect.width * this.ratio));
-		const height = Math.max(1, Math.round(rect.height * this.ratio));
-		// Setting a canvas's size empties it, even to the size it has.
-		if (canvas.width !== width) canvas.width = width;
-		if (canvas.height !== height) canvas.height = height;
+		this.context.resize(Math.max(1, Math.round(rect.width * this.ratio)), Math.max(1, Math.round(rect.height * this.ratio)));
 	}
 
 	static to_world(point) {
@@ -224,6 +227,14 @@ class Camera {
 		return { left: near.x / this.grid, top: near.y / this.grid, right: far.x / this.grid, bottom: far.y / this.grid };
 	}
 
+	// What of the plane the canvas shows, in grid units, with some room for what reaches past its part's box, and pixels more; all of it for a picture whose size is still to be found (Pictures.make).
+	static seen(pixels = 0) {
+		if (!this.width || !this.height) return { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+		const { left, top, right, bottom } = this.visible({ left: 0, top: 0, right: 0, bottom: 0 });
+		const more = 3 + pixels / (this.grid * this.view.zoom);
+		return { left: left - more, top: top - more, right: right + more, bottom: bottom + more };
+	}
+
 	// The grid point in the middle of the free area.
 	static middle(free) {
 		return this.to_grid(this.to_world({ x: (free.left + this.width - free.right) / 2, y: (free.top + this.height - free.bottom) / 2 }));
@@ -294,8 +305,18 @@ class Camera {
 		context.lineJoin = "round";
 		const camera = { x: this.view.x, y: this.view.y, zoom: this.view.zoom, ratio: this.ratio, width: this.width, height: this.height, area: area, alpha: alpha };
 		context.setTransform(1, 0, 0, 1, 0, 0);
-		if (context instanceof SvgCanvas) context.background(this.background, camera);
+		if (context instanceof SvgCanvas || context instanceof Layers) context.background(this.background, camera);
 		else Background.paint(context, this.background, camera);
+	}
+
+	// What is drawn from here on lies under the dots of the currents, is the dots, or lies over them: "under", "dots" or "over" (Layers.js). A picture has no layers, so there it lies over all that is drawn already.
+	static onto(context, layer) {
+		if (context instanceof Layers) context.onto(layer);
+	}
+
+	// What is drawn from here on is another piece of the view, a part, a wire or a caption: only those that are others than in the last picture are painted again (Layers.js).
+	static piece(context) {
+		if (context instanceof Layers) context.piece();
 	}
 
 	// Context in world units (device pixels for the canvas, scaled by the camera).
@@ -392,34 +413,60 @@ class Camera {
 	}
 
 	/*
-		Dots of a radius in world units, one grid square apart along a path of points in grid units, moved by phase: a current,
-		the way the path goes when phase grows. Context in world units.
+		From here on a line on the context, which is in world units, is a row of dots of this color and radius, in world units, one grid square apart (dots_along): it has dashes of no length with round ends. A browser draws a row at once, as it does a line,
+		where a shape for every dot, or one of them all, is a lot of work for it.
 	*/
-	static dots_along(context, path, phase, radius) {
+	static dotted(context, color, radius) {
+		context.strokeStyle = color;
+		context.lineWidth = 2 * radius;
+		context.lineCap = context.lineJoin = "round";
+		context.setLineDash([0, this.grid]);
+	}
+
+	/*
+		Draws dots (dotted), one grid square apart along a path of points in grid units, moved by phase: a current, the way the path goes when phase grows. Without those that are out of sight or in a box that something lies over (covered, boxes in
+		grid units).
+	*/
+	static dots_along(context, path, phase, covered = []) {
+		const { grid } = this;
+		const seen = this.seen();
 		for (let index = 1; index < path.length; index++) {
 			const [from, to] = [path[index - 1], path[index]];
 			const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
 			if (length === 0) continue;
-			for (let distance = phase - Math.floor(phase); distance <= length; distance += 1) {
-				const share = distance / length;
+			const [right, down] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+			let distance = phase - Math.floor(phase);
+			// Where the row that goes on here has its first dot.
+			let first = null;
+			const row = () => {
+				if (first === null) return;
+				// Half a square past the last one, so that it surely shows, and the next would not; but hardly past the path's end, as a picture is as large as what is drawn on it.
+				const last = Math.min(distance - 0.5, length + 0.1);
 				context.beginPath();
-				context.arc((from[0] + (to[0] - from[0]) * share) * this.grid, (from[1] + (to[1] - from[1]) * share) * this.grid, radius, 0, 2 * Math.PI);
-				context.fill();
-			}
+				context.moveTo((from[0] + right * first) * grid, (from[1] + down * first) * grid);
+				context.lineTo((from[0] + right * last) * grid, (from[1] + down * last) * grid);
+				context.stroke();
+				first = null;
+			};
+			for (; distance <= length; distance += 1)
+				if (!Camera.#shows(from[0] + right * distance, from[1] + down * distance, seen, covered)) row();
+				else if (first === null) first = distance;
+			row();
 			phase -= length;
 		}
 	}
 
 	/*
-		Arrowheads that stand still in place of the dots (Arrows.js), evenly along a path of points in grid units, one for about
+		Draws arrowheads that stand still in place of the dots (Arrows.js), evenly along a path of points in grid units, one for about
 		every three grid squares of it. way: 1 for one that points as the path goes, -1 for one that points back, 0 for a pair
-		both ways, back to back. radius: that of the dots in whose place they are, or less for a smaller one. Context in world
+		both ways, back to back. radius: that of the dots in whose place they are, or less for a smaller one. covered: as for the dots. Context in world
 		units.
 	*/
-	static arrows_along(context, path, way, radius) {
+	static arrows_along(context, path, way, radius, covered = []) {
 		let length = 0;
 		for (let index = 1; index < path.length; index++) length += Math.hypot(path[index][0] - path[index - 1][0], path[index][1] - path[index - 1][1]);
 		if (length < 0.5) return;
+		const seen = this.seen();
 		const count = Math.max(1, Math.round(length / 3));
 		// How far along the path the next one is, and where the piece that is looked at begins.
 		let next = length / count / 2;
@@ -429,11 +476,13 @@ class Camera {
 			const piece = Math.hypot(to[0] - from[0], to[1] - from[1]);
 			for (; piece > 0 && next <= begin + piece; next += length / count) {
 				const share = (next - begin) / piece;
+				const [middle_x, middle_y] = [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share];
+				if (!Camera.#shows(middle_x, middle_y, seen, covered)) continue;
 				for (const one of way ? [way] : [1, -1]) {
 					const [ahead_x, ahead_y] = [(to[0] - from[0]) / piece * one * radius, (to[1] - from[1]) / piece * one * radius];
 					const aside = way ? 0 : 1.5;
-					const x = (from[0] + (to[0] - from[0]) * share) * this.grid + aside * ahead_x;
-					const y = (from[1] + (to[1] - from[1]) * share) * this.grid + aside * ahead_y;
+					const x = middle_x * this.grid + aside * ahead_x;
+					const y = middle_y * this.grid + aside * ahead_y;
 					context.beginPath();
 					context.moveTo(x + 2 * ahead_x, y + 2 * ahead_y);
 					context.lineTo(x - 1.5 * ahead_x - 1.7 * ahead_y, y - 1.5 * ahead_y + 1.7 * ahead_x);
@@ -586,6 +635,7 @@ class Camera {
 			const probe = document.probes[index];
 			const found = place(probe);
 			if (!found) continue;
+			this.piece(context);
 			const kind = probe.kind || "voltage";
 			const color = scene.trace_colors[Blocks.project_of(document).probes.indexOf(probe) % scene.trace_colors.length];
 			const point = this.at(found.point);
@@ -612,6 +662,7 @@ class Camera {
 			const at = Camera.#probe_pill_at(this, context, text, point, kind, found);
 			this.pill(context, text, at.x, at.y, color);
 		}
+		this.piece(context);
 	}
 
 	// With the probe tool, points in grid units: a probe between two points being drawn (between, { from, to }), + where it began and − where it would end; the lead a tap would clip a current probe on (clip, { point, toward }).
@@ -683,7 +734,15 @@ class Camera {
 
 	/////////// Helpers
 
-	// Each takes the view it draws on, as a private method cannot be called on the class that extends this one.
+	// Whether a dot at a point shows: in sight and in none of the boxes that something lies over, all in grid units.
+	static #shows(x, y, seen, covered) {
+		if (x < seen.left || x > seen.right || y < seen.top || y > seen.bottom) return false;
+		for (const { left, top, right, bottom } of covered)
+			if (x > left && x < right && y > top && y < bottom) return false;
+		return true;
+	}
+
+	// Each of these takes the view it draws on, as a private method cannot be called on the class that extends this one.
 
 	// A caption text's width in screen pixels, in the captions' font, measured once.
 	static #caption_width(view, text) {

@@ -553,7 +553,7 @@ class Analyzer {
 			if (document.activeElement !== element && element.value !== text) element.value = text;
 		}
 		const signal = this.signals.get(this.picked);
-		for (const [element, way] of [[elements.before, -1], [elements.after, 1]]) element.disabled = !signal || this.#next(signal, view, way) === null;
+		for (const [element, way] of [[elements.before, -1], [elements.after, 1]]) LiveText.set_property(element, "disabled", !signal || this.#next(signal, view, way) === null);
 		this.#update_point(view);
 		this.#update_cursors(view);
 		this.#update_measurements();
@@ -590,16 +590,17 @@ class Analyzer {
 		const plot = this.#plot(this.width, this.height);
 		for (const [element, key] of [[elements.cursor_a, 'a'], [elements.cursor_b, 'b']]) {
 			const fraction = cursors ? (cursors[key] - view.start) / (view.end - view.start) : -1;
-			element.hidden = fraction < 0 || fraction > 1;
+			LiveText.set_property(element, "hidden", fraction < 0 || fraction > 1);
 			if (element.hidden) continue;
 			const left = Math.round(plot.left + fraction * (plot.right - plot.left)) + "px";
 			if (element.style.left !== left) element.style.left = left;
 			const text = key.toUpperCase() + " at " + Units.words(Units.format(cursors[key], "second", 6));
 			if (element.getAttribute("aria-valuetext") !== text) element.setAttribute("aria-valuetext", text);
-			element.setAttribute("aria-valuenow", String(Math.round(fraction * 1000) / 10));
+			const place = String(Math.round(fraction * 1000) / 10);
+			if (element.getAttribute("aria-valuenow") !== place) element.setAttribute("aria-valuenow", place);
 		}
 		const { readout } = elements;
-		readout.hidden = !cursors;
+		LiveText.set_property(readout, "hidden", !cursors);
 		if (!cursors) return;
 		const { a, b } = cursors;
 		const rows = [['', 'A', 'B', 'Δ'], ["Time", Units.format(a, "second", 6), Units.format(b, "second", 6), Units.format(b - a, "second", 4)]];
@@ -643,8 +644,7 @@ class Analyzer {
 		let label = null;
 		for (const row of this.#rows)
 			if (row.id === this.picked) ({ label } = row);
-		box.hidden = label === null;
-		this.#elements.glitches.hidden = label === null;
+		for (const element of [box, this.#elements.glitches]) LiveText.set_property(element, "hidden", label === null);
 		const { result, start, end } = this.#measured;
 		if (label === null || !result) return;
 		if (!box.childNodes.length) this.#build_measurements(box);
@@ -659,7 +659,7 @@ class Analyzer {
 				LiveText.set(row.querySelector(".shown_value"), text);
 			}
 		}
-		this.#elements.glitch.disabled = this.#measured.next === null;
+		LiveText.set_property(this.#elements.glitch, "disabled", this.#measured.next === null);
 	}
 
 	static #build_measurements(box) {

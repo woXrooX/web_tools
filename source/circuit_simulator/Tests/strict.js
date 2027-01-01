@@ -10,7 +10,7 @@ const draw = require(path.join(__dirname, "draw.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
-	const [circuit, engine_class, expression, matrix_class, models, notes_class, sparse_class, spice] = [lookup("Circuit"), lookup("Engine"), lookup("Expression"), lookup("Matrix"), lookup("Models"), lookup("SolveNotes"), lookup("Sparse"), lookup("Spice")];
+	const [circuit, engine_class, expression, matrix_class, models, notes_class, sparse_class, spice, terms_class] = [lookup("Circuit"), lookup("Engine"), lookup("Expression"), lookup("Matrix"), lookup("Models"), lookup("SolveNotes"), lookup("Sparse"), lookup("Spice"), lookup("Terms")];
 	const { same } = draw.tools(lookup);
 	const at_most = (label, value, limit, unit) => ({ label: label, value: value, limit: limit, unit: unit, passed: value <= limit });
 	const at_least = (label, value, limit, unit) => ({ label: label, value: value, limit: limit, unit: unit, passed: value >= limit });
@@ -477,6 +477,144 @@ function tests(lookup) {
 				for (const [index, name] of names.entries()) checks.push(same(name + ": systems refused, of " + systems, String(refused[index]), '0'), at_most(name + ": largest error of an unknown", worst[index], 1e-9, "none"));
 				checks.push(at_most("Within 1 without what rounding took, of " + systems, plain, systems / 10, "none"));
 				return checks;
+			}
+		},
+		{
+			id: "strict_kept",
+			group: "Strict tolerances",
+			title: "With twice the digits too, columns that stay",
+			about: "Three nets of 24 nodes with a voltage source each, solved 500 times with twice the digits. From one time to the next nothing but the currents into them changes, or a few of the conductances, or only what rounding took from one of their sums, or the resistance in a source, which is far too small for a pivot at some times. Some solves in between have the 53 bits of a number, and for some a net is left out. Of the factors, the columns whose own numbers and whose earlier columns are what they were stay. Beside it goes a matrix that makes every column anew each time: the unknowns are the same bit for bit, for nearly twice the work.",
+			run: () => {
+				const random = seeded(20270101);
+				const whole = (count) => Math.floor(random() * count);
+				const [nets, side, rows_of] = [3, 6, 4];
+				const nodes = side * rows_of;
+				// After the nodes come the currents of the sources, one in each net.
+				const size = nets * nodes + nets;
+				// The conductances: from node to node of a net, and from each node to ground, where only leaks are but for one in a net. The resistance of a source stands at the same place for its current.
+				const conductances = [];
+				const resistances = [];
+				for (let net = 0; net < nets; net++)
+					for (let row = 0; row < rows_of; row++)
+						for (let column = 0; column < side; column++) {
+							const node = net * nodes + row * side + column;
+							conductances.push({ from: node, to: -1, value: row + column === 0 ? 1e-3 : 1e-15 });
+							if (column + 1 < side) conductances.push({ from: node, to: node + 1, value: 1e-4 * (1 + random()) });
+							if (row + 1 < rows_of) conductances.push({ from: node, to: node + side, value: 1e-4 * (1 + random()) });
+						}
+				for (let net = 0; net < nets; net++) resistances.push({ from: nets * nodes + net, to: -1, value: -50 });
+				const [rows, columns] = [[], []];
+				for (const { from, to } of conductances.concat(resistances))
+					for (const [row, column] of to < 0 ? [[from, from]] : [[from, from], [to, to], [from, to], [to, from]]) {
+						rows.push(row);
+						columns.push(column);
+					}
+				for (let net = 0; net < nets; net++) {
+					rows.push(net * nodes + 7, nets * nodes + net);
+					columns.push(nets * nodes + net, net * nodes + 7);
+				}
+				const [keeps, anew] = [new sparse_class(size, rows, columns), new sparse_class(size, rows, columns)];
+				const currents = new Float64Array(size);
+				const fill = (matrix, twice) => {
+					const lost = new Float64Array(matrix.sums.length);
+					matrix.clear();
+					const enter = (row, column, value) => terms_class.add_to(matrix.sums, lost, matrix.slot(row, column), value);
+					for (let net = 0; net < nets; net++) {
+						enter(net * nodes + 7, nets * nodes + net, 1);
+						enter(nets * nodes + net, net * nodes + 7, 1);
+					}
+					for (const { from, to, value } of conductances.concat(resistances)) {
+						enter(from, from, value);
+						if (to < 0) continue;
+						enter(to, to, value);
+						enter(from, to, -value);
+						enter(to, from, -value);
+					}
+					for (let row = 0; row < size; row++) matrix.rhs[row] = currents[row];
+					matrix.lost = twice ? lost : null;
+				};
+				const changes = {
+					"the currents alone": () => {
+						for (let count = 0; count < 5; count++) currents[whole(size)] = random() * 1e-3;
+					},
+					"a conductance": () => conductances[whole(conductances.length)].value *= 0.5 + random(),
+					"what rounding took": () => {
+						// A leak is far less than what the last digit of its node's sum stands for.
+						let leak = null;
+						while (leak === null || leak.to >= 0 || leak.value > 1e-9) leak = conductances[whole(conductances.length)];
+						leak.value = 1e-22 * random();
+					},
+					"some of them": () => {
+						for (let count = 0; count < 4; count++) conductances[whole(conductances.length)].value *= 0.5 + random();
+					},
+					"a source's resistance": () => {
+						const resistance = resistances[whole(nets)];
+						resistance.value = resistance.value === -50 ? -1e-14 : -50;
+					}
+				};
+				const names = Object.keys(changes);
+				const nobody = new Uint8Array(size);
+				const counts = { kept: 0, anew: 0 };
+				let [wrong, refused, plain, part, changed_only_lost] = [0, 0, 0, 0, 0];
+				const take_away = matrix_class.take_away;
+				let counted = null;
+				matrix_class.take_away = (...given) => {
+					counts[counted]++;
+					take_away.apply(matrix_class, given);
+				};
+				try {
+					for (let turn = 0; turn < 500; turn++) {
+						const name = names[random() < 0.95 ? whole(4) : 4];
+						changes[name]();
+						const before = keeps.sums.slice(0, keeps.right);
+						const twice = random() < 0.9;
+						// Now and then one of the nets is left out.
+						let chosen = null;
+						if (turn > 0 && random() < 0.1) {
+							chosen = new Uint8Array(size).fill(1);
+							const net = whole(nets);
+							chosen.fill(0, net * nodes, (net + 1) * nodes);
+							chosen[nets * nodes + net] = 0;
+							part++;
+						}
+						if (!twice) plain++;
+						const found = [];
+						for (const [matrix, which] of [[keeps, "kept"], [anew, "anew"]]) {
+							fill(matrix, twice);
+							if (which === "anew" && turn > 0) matrix.select(nobody);
+							matrix.select(chosen);
+							counted = which;
+							const unknowns = new Float64Array(size);
+							let answer = matrix.solve(matrix.rhs, unknowns, true);
+							// Where a pivot of a part does not serve any more, all of it is solved, as the engine does.
+							if (answer === -1) {
+								matrix.select(null);
+								answer = matrix.solve(matrix.rhs, unknowns, true);
+							}
+							if (answer !== null) refused++;
+							found.push(unknowns);
+						}
+						if (name === "what rounding took" && twice) {
+							let same_numbers = true;
+							for (let slot = 0; slot < keeps.right; slot++) if (keeps.sums[slot] !== before[slot]) same_numbers = false;
+							if (same_numbers) changed_only_lost++;
+						}
+						for (let row = 0; row < size; row++) if (!Object.is(found[0][row], found[1][row])) wrong++;
+					}
+				}
+				finally {
+					matrix_class.take_away = take_away;
+				}
+				return [
+					same("Unknowns with another bit", String(wrong), '0'),
+					same("Solves that were refused", String(refused), '0'),
+					same("Pivots chosen, by either", String(keeps.factors), String(anew.factors)),
+					at_least("Times that they were chosen", keeps.factors, 5),
+					at_least("Times that only what rounding took had changed", changed_only_lost, 50),
+					at_least("Solves with 53 bits in between", plain, 20),
+					at_least("Solves without one of the nets", part, 20),
+					at_most("Work of the one that keeps columns, of that of the other", counts.kept / counts.anew, 0.6, "none")
+				];
 			}
 		},
 		{

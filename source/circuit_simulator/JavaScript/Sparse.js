@@ -35,7 +35,8 @@
 	reaching zero, and it keeps pivots that are still good where those moments would discard them.
 	solve: block back substitution, from the last block to the first: each block by its L and U, then the entries
 	above it. One step of iterative refinement follows, as in Matrix.js (G. H. Golub, C. F. Van Loan, Matrix
-	Computations, 4th edition, 2013, section 3.5.3): r = rhs - A x, then x += A^-1 r. With lost, no refinement, as the factors and the solution have twice the digits themselves (Matrix.js); every column is made anew then.
+	Computations, 4th edition, 2013, section 3.5.3): r = rhs - A x, then x += A^-1 r. With lost, no refinement, as the factors and the solution have twice the digits themselves (Matrix.js). A column stays then too where all that it is
+	made from is what it was, with what rounding took from it.
 
 	The contract is Matrix.js's: add adds a value to an entry, clear zeroes every value, and solve(rhs, x, small) returns null,
 	or the unknown (column) where the equations have no unique solution. An unknown that the pattern alone leaves
@@ -115,8 +116,10 @@ class Sparse {
 	// The pivots when mark was last called, and after how many factorizations that was.
 	#marked = null;
 	#marked_at = -1;
-	// The values that the factors are made from, by their slots; which positions the last refactorization made anew; and which the next one has to, as they were left out or never made.
+	// The values that the factors are made from, by their slots, and with twice the digits what rounding took from them; which positions the last refactorization made anew; and how each was made: 0 as #refactor does it, 2 as #refactor_whole does, and 1
+	// where the next one has to make it anyway, as it was left out or never made.
 	#made_from = null;
+	#lost_from = null;
 	#renewed = null;
 	#stale = null;
 	// What solve works on (select): its positions, how many, where each block with any begins among them, and their columns. All of them are the same lists always, and part says whether they are not all.
@@ -390,7 +393,7 @@ class Sparse {
 	// The memory the matrix and its factors hold, in bytes: every array, at its allocated size.
 	get bytes() {
 		let bytes = 0;
-		const arrays = [this.sums, this.lost, this.#low, this.#starts, this.#rows, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#made_from, this.#renewed, this.#stale, this.#work, this.#side, this.#residual, this.#correction, this.#visited, this.#path, this.#resume, this.#reached];
+		const arrays = [this.sums, this.lost, this.#low, this.#starts, this.#rows, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#made_from, this.#lost_from, this.#renewed, this.#stale, this.#work, this.#side, this.#residual, this.#correction, this.#visited, this.#path, this.#resume, this.#reached];
 		for (const array of arrays)
 			if (array) bytes += array.byteLength;
 		return bytes;
@@ -398,11 +401,11 @@ class Sparse {
 
 	// All that it keeps to itself, for the past of a run (Past.js): a new field has to be in both lists.
 	get privates() {
-		return [this.#starts, this.#rows, this.#undetermined, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#factored, this.#grown, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#marked_at, this.#made_from, this.#renewed, this.#stale, this.#all, this.#some, this.#active, this.#part, this.#block_of_position, this.#work, this.#side, this.#residual, this.#correction, this.#low, this.#visited, this.#path, this.#resume, this.#reached];
+		return [this.#starts, this.#rows, this.#undetermined, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#factored, this.#grown, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#marked_at, this.#made_from, this.#lost_from, this.#renewed, this.#stale, this.#all, this.#some, this.#active, this.#part, this.#block_of_position, this.#work, this.#side, this.#residual, this.#correction, this.#low, this.#visited, this.#path, this.#resume, this.#reached];
 	}
 
 	set privates(values) {
-		[this.#starts, this.#rows, this.#undetermined, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#factored, this.#grown, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#marked_at, this.#made_from, this.#renewed, this.#stale, this.#all, this.#some, this.#active, this.#part, this.#block_of_position, this.#work, this.#side, this.#residual, this.#correction, this.#low, this.#visited, this.#path, this.#resume, this.#reached] = values;
+		[this.#starts, this.#rows, this.#undetermined, this.#row_at, this.#column_at, this.#position_of_row, this.#block_starts, this.#inside_starts, this.#inside_slots, this.#above_starts, this.#above_slots, this.#factored, this.#grown, this.#pivot_rows, this.#pivot_values, this.#pivot_of_row, this.#u_starts, this.#u_rows, this.#u_values, this.#l_starts, this.#l_rows, this.#l_values, this.#pivot_low, this.#u_low, this.#l_low, this.#marked, this.#marked_at, this.#made_from, this.#lost_from, this.#renewed, this.#stale, this.#all, this.#some, this.#active, this.#part, this.#block_of_position, this.#work, this.#side, this.#residual, this.#correction, this.#low, this.#visited, this.#path, this.#resume, this.#reached] = values;
 	}
 
 
@@ -704,7 +707,7 @@ class Sparse {
 			const inside_end = inside_starts[position + 1];
 			const u_first = u_starts[position];
 			const u_end = u_starts[position + 1];
-			let changed = stale[position] === 1;
+			let changed = stale[position] !== 0;
 			for (let entry = inside_first; entry < inside_end; entry++) {
 				const slot = inside_slots[entry];
 				const value = values[slot];
@@ -765,55 +768,85 @@ class Sparse {
 	}
 
 	/*
-		#refactor with twice the digits, of every column, as what rounding took can change where a number has not. A pivot that is smaller than another candidate costs digits, of which there are more than enough for all that #choose would let pass: false
-		only where one is smaller by more than growth, or nothing but what rounding leaves, and where a number outgrows its column (see the header).
+		#refactor with twice the digits. A pivot that is smaller than another candidate costs digits, of which there are more than enough for all that #choose would let pass: false only where one is smaller by more than growth, or nothing but what
+		rounding leaves, and where a number outgrows its column (see the header).
 	*/
 	#refactor_whole() {
 		const { positions } = this.#active;
 		const { values, lost } = this;
+		const [made_from, lost_from, renewed, stale] = [this.#made_from, this.#lost_from, this.#renewed, this.#stale];
 		const [work, low] = [this.#work, this.#low];
-		const [u_starts, u_rows, l_starts, l_rows] = [this.#u_starts, this.#u_rows, this.#l_starts, this.#l_rows];
-		for (const position of positions) {
+		const [rows, inside_starts, inside_slots] = [this.#rows, this.#inside_starts, this.#inside_slots];
+		const [u_starts, u_rows, u_values, u_low] = [this.#u_starts, this.#u_rows, this.#u_values, this.#u_low];
+		const [l_starts, l_rows, l_values, l_low] = [this.#l_starts, this.#l_rows, this.#l_values, this.#l_low];
+		const [pivot_of_row, pivot_rows] = [this.#pivot_of_row, this.#pivot_rows];
+		for (let index = 0; index < positions.length; index++) {
+			const position = positions[index];
+			const inside_first = inside_starts[position];
+			const inside_end = inside_starts[position + 1];
+			const u_first = u_starts[position];
+			const u_end = u_starts[position + 1];
+			let changed = stale[position] !== 2;
+			for (let entry = inside_first; entry < inside_end; entry++) {
+				const slot = inside_slots[entry];
+				if (values[slot] === made_from[slot] && lost[slot] === lost_from[slot]) continue;
+				made_from[slot] = values[slot];
+				lost_from[slot] = lost[slot];
+				changed = true;
+			}
+			for (let entry = u_first; entry < u_end && !changed; entry++)
+				if (renewed[pivot_of_row[u_rows[entry]]] === 1) changed = true;
+			if (!changed) {
+				renewed[position] = 0;
+				continue;
+			}
+			renewed[position] = 1;
+			stale[position] = 2;
 			let scale = 0;
-			for (let entry = this.#inside_starts[position]; entry < this.#inside_starts[position + 1]; entry++) {
-				const slot = this.#inside_slots[entry];
-				const row = this.#rows[slot];
+			for (let entry = inside_first; entry < inside_end; entry++) {
+				const slot = inside_slots[entry];
+				const row = rows[slot];
 				work[row] = values[slot];
 				low[row] = lost[slot];
 				scale = Math.max(scale, Math.abs(values[slot]));
 			}
 			const most = Sparse.growth * scale;
-			for (let entry = u_starts[position]; entry < u_starts[position + 1]; entry++) {
+			for (let entry = u_first; entry < u_end; entry++) {
 				const row = u_rows[entry];
 				Matrix.settle(work, low, row);
-				const [value, value_low] = [work[row], low[row]];
-				this.#u_values[entry] = value;
-				this.#u_low[entry] = value_low;
+				const value = work[row];
+				const value_low = low[row];
+				u_values[entry] = value;
+				u_low[entry] = value_low;
 				work[row] = 0;
 				low[row] = 0;
 				if (value === 0) continue;
 				scale = Math.max(scale, Math.abs(value));
-				const earlier = this.#pivot_of_row[row];
-				for (let below = l_starts[earlier]; below < l_starts[earlier + 1]; below++) Matrix.take_away(work, low, l_rows[below], this.#l_values[below], this.#l_low[below], value, value_low);
+				const earlier = pivot_of_row[row];
+				const end = l_starts[earlier + 1];
+				for (let below = l_starts[earlier]; below < end; below++) Matrix.take_away(work, low, l_rows[below], l_values[below], l_low[below], value, value_low);
 			}
-			const pivot_row = this.#pivot_rows[position];
+			const pivot_row = pivot_rows[position];
 			Matrix.settle(work, low, pivot_row);
-			const [pivot, pivot_low] = [work[pivot_row], low[pivot_row]];
+			const pivot = work[pivot_row];
+			const pivot_low = low[pivot_row];
 			work[pivot_row] = 0;
 			low[pivot_row] = 0;
+			const first = l_starts[position];
+			const end = l_starts[position + 1];
 			let largest = Math.abs(pivot);
-			for (let entry = l_starts[position]; entry < l_starts[position + 1]; entry++) {
+			for (let entry = first; entry < end; entry++) {
 				Matrix.settle(work, low, l_rows[entry]);
 				largest = Math.max(largest, Math.abs(work[l_rows[entry]]));
 			}
 			scale = Math.max(scale, largest);
 			const good = scale <= most && Math.abs(pivot) * Sparse.growth >= largest && Math.abs(pivot) > Matrix.rounding_twice * scale;
-			for (let entry = l_starts[position]; entry < l_starts[position + 1]; entry++) {
+			for (let entry = first; entry < end; entry++) {
 				const row = l_rows[entry];
 				if (good) {
 					Matrix.divide(work, low, row, pivot, pivot_low);
-					this.#l_values[entry] = work[row];
-					this.#l_low[entry] = low[row];
+					l_values[entry] = work[row];
+					l_low[entry] = low[row];
 				}
 				work[row] = 0;
 				low[row] = 0;
@@ -825,7 +858,6 @@ class Sparse {
 			this.#pivot_values[position] = pivot;
 			this.#pivot_low[position] = pivot_low;
 		}
-		this.#stale.fill(1);
 		this.refactors++;
 		return true;
 	}
@@ -891,12 +923,16 @@ class Sparse {
 	// The same with twice the digits, by what the factors' numbers leave too, and what lost has of the right-hand side.
 	#substitute_whole(b, x) {
 		const { positions, starts } = this.#active;
-		const { lost, right } = this;
+		const { values, lost, right } = this;
 		const [high, low] = [this.#side, this.#low];
-		const pivot_rows = this.#pivot_rows;
-		for (const position of positions) {
-			high[pivot_rows[position]] = b[pivot_rows[position]];
-			low[pivot_rows[position]] = lost[right + pivot_rows[position]];
+		const [rows, column_at, above_starts, above_slots] = [this.#rows, this.#column_at, this.#above_starts, this.#above_slots];
+		const [pivot_rows, pivot_values, pivot_low] = [this.#pivot_rows, this.#pivot_values, this.#pivot_low];
+		const [l_starts, l_rows, l_values, l_low] = [this.#l_starts, this.#l_rows, this.#l_values, this.#l_low];
+		const [u_starts, u_rows, u_values, u_low] = [this.#u_starts, this.#u_rows, this.#u_values, this.#u_low];
+		for (let index = 0; index < positions.length; index++) {
+			const row = pivot_rows[positions[index]];
+			high[row] = b[row];
+			low[row] = lost[right + row];
 		}
 		for (let block = starts.length - 2; block >= 0; block--) {
 			const first = starts[block];
@@ -905,22 +941,31 @@ class Sparse {
 				const position = positions[index];
 				const row = pivot_rows[position];
 				Matrix.settle(high, low, row);
-				for (let entry = this.#l_starts[position]; entry < this.#l_starts[position + 1]; entry++) Matrix.take_away(high, low, this.#l_rows[entry], this.#l_values[entry], this.#l_low[entry], high[row], low[row]);
+				const value = high[row];
+				if (value === 0) continue;
+				const value_low = low[row];
+				const last = l_starts[position + 1];
+				for (let entry = l_starts[position]; entry < last; entry++) Matrix.take_away(high, low, l_rows[entry], l_values[entry], l_low[entry], value, value_low);
 			}
 			for (let index = end - 1; index >= first; index--) {
 				const position = positions[index];
 				const row = pivot_rows[position];
 				Matrix.settle(high, low, row);
-				Matrix.divide(high, low, row, this.#pivot_values[position], this.#pivot_low[position]);
-				x[this.#column_at[position]] = high[row];
-				for (let entry = this.#u_starts[position]; entry < this.#u_starts[position + 1]; entry++) Matrix.take_away(high, low, this.#u_rows[entry], this.#u_values[entry], this.#u_low[entry], high[row], low[row]);
+				Matrix.divide(high, low, row, pivot_values[position], pivot_low[position]);
+				const value = high[row];
+				const value_low = low[row];
+				x[column_at[position]] = value;
+				const last = u_starts[position + 1];
+				for (let entry = u_starts[position]; entry < last; entry++) Matrix.take_away(high, low, u_rows[entry], u_values[entry], u_low[entry], value, value_low);
 			}
 			for (let index = first; index < end; index++) {
 				const position = positions[index];
-				const row = pivot_rows[position];
-				for (let entry = this.#above_starts[position]; entry < this.#above_starts[position + 1]; entry++) {
-					const slot = this.#above_slots[entry];
-					Matrix.take_away(high, low, this.#rows[slot], this.values[slot], lost[slot], high[row], low[row]);
+				const value = high[pivot_rows[position]];
+				const value_low = low[pivot_rows[position]];
+				const last = above_starts[position + 1];
+				for (let entry = above_starts[position]; entry < last; entry++) {
+					const slot = above_slots[entry];
+					Matrix.take_away(high, low, rows[slot], values[slot], lost[slot], value, value_low);
 				}
 			}
 		}
@@ -964,6 +1009,7 @@ class Sparse {
 	// Room for what each number of the factors leaves, for the first solve with twice the digits.
 	#widen() {
 		this.#low = new Float64Array(this.size);
+		this.#lost_from = new Float64Array(this.right);
 		this.#pivot_low = new Float64Array(this.size);
 		this.#u_low = new Float64Array(this.#u_rows.length);
 		this.#l_low = new Float64Array(this.#l_rows.length);

@@ -6,12 +6,13 @@
 	- Every example's schematic and breadboard, and the insides of its blocks: the SVG has what the PNG has, on dark and on white.
 	- Circuits that run, with voltage colours, dots, readings, probes and what is past its rating.
 	- What shows now against the view's own drawing on the screen, with the edges that controls cover.
+	- The screen, where only what is new gets painted (Layers.js), against the same moments drawn at once.
 	- The colours on the screen's ground and on white, by the contrast that WCAG 2 defines (contrast.js), and that of a block's border, which can be any.
 	- The parts list against the parts of the compiled circuit, and that each drawing fits its paper.
 */
 const path = require("node:path");
 const loader = require(path.join(__dirname, "load.js"));
-const { Canvas, read, box_of, seen_in, difference } = require(path.join(__dirname, "canvas.js"));
+const { Canvas, Squares, read, box_of, seen_in, difference } = require(path.join(__dirname, "canvas.js"));
 const { contrast, channels_of, mixed, read_tokens } = require(path.join(__dirname, "contrast.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
@@ -20,7 +21,7 @@ function tests(lookup) {
 	const [circuit, parts, blocks, breadboard, packages] = [lookup("Circuit"), lookup("Parts"), lookup("Blocks"), lookup("Breadboard"), lookup("Packages")];
 	const [camera, board, bench, pictures, svg_canvas] = [lookup("Camera"), lookup("Board"), lookup("Bench"), lookup("Pictures"), lookup("SvgCanvas")];
 	const [background, parts_list, print_view, simulation_class, topology] = [lookup("Background"), lookup("PartsList"), lookup("PrintView"), lookup("Simulation"), lookup("Topology")];
-	const [checks_class, buses, units] = [lookup("LabChecks"), lookup("Buses"), lookup("Units")];
+	const [checks_class, buses, units, layers_class] = [lookup("LabChecks"), lookup("Buses"), lookup("Units"), lookup("Layers")];
 	const test = (id, title, about, work) => ({ id: id, group: "Pictures", title: title, about: about, run: async () => {
 		const check = new checks_class();
 		await with_page(() => work(check));
@@ -289,6 +290,55 @@ function tests(lookup) {
 				check.above(name + ", things drawn", drawn.length, 40);
 			}
 		}),
+
+		test("pictures_layers", "The screen, painted a piece at a time", "Four circuits that run, as the screen shows them at ten moments one after the other: the dots move on and the readings change, a part is pointed at, one is dragged, the view is moved, and the canvas gets another size. What was kept together with what was painted anew (Layers.js) has in every square of 8 pixels what it has when the same scene is drawn at once. Most pictures take little to paint.", (check) => Squares.with_page(() => {
+			for (const [id, step] of [["led", 1e-4], ["two_views", 1e-5], ["transistors", 1e-5], ["mixed_signal", 1e-5]]) {
+				const { document } = opened(id);
+				for (const part of document.parts)
+					if (part.type === "toggle") part.values.closed = true;
+				const compiled = circuit.compile(document);
+				for (const view of views_of(document)) {
+					const shown = view === "schematic" ? board : bench;
+					const kept = { context: shown.context, view: shown.view, width: shown.width, height: shown.height, ratio: shown.ratio };
+					const element = Squares.element(1280, 960);
+					const screen = element.getContext();
+					Object.assign(shown, { context: new layers_class(element), width: 1280, height: 960, ratio: 1 });
+					const wrong = [];
+					let [all, most] = [0, 0];
+					for (let moment = 1; moment <= 10; moment++) {
+						const run = running(document, compiled, moment * 1e-4, step);
+						for (const [segment, phase] of run.scene.phases) run.scene.phases.set(segment, phase + 0.13 * moment);
+						const scene = Object.assign(scene_of(view, document, compiled, run), { still: false, legend: true, free: { left: 0, top: 0, right: 0, bottom: 0 } });
+						if (moment === 1 || moment === 10) {
+							const box = view === "schematic" ? board.box(document) : bench.box(document, scene.wiring);
+							shown.show_box(box, scene.free, 2);
+						}
+						if (moment === 4) scene.hover = document.parts[0].id;
+						if (moment === 6) {
+							shown.view.x += 30;
+							shown.view.y -= 50;
+						}
+						if (moment === 9) {
+							Object.assign(shown, { width: 1000, height: 700 });
+							shown.context.resize(1000, 700);
+						}
+						screen.painted = 0;
+						shown.show(scene);
+						const plain = Squares.element(shown.width, shown.height).getContext();
+						shown.elsewhere({ context: plain }, null, () => shown.draw(scene));
+						const count = Squares.apart(screen.squares, plain.squares, true);
+						if (count) wrong.push("moment " + moment + ": " + count + " squares");
+						all = Math.max(all, plain.painted);
+						// The view has stood still for two pictures, so what is under the dots and over them was kept.
+						if (moment === 3 || moment === 5 || moment === 8) most = Math.max(most, screen.painted);
+					}
+					Object.assign(shown, kept);
+					const name = id + ", " + view;
+					check.equal(name + ", what differs", wrong.join("; ") || "nothing", "nothing");
+					check.below(name + ", things painted on the screen with the view at rest, of " + all, most, all / 3);
+				}
+			}
+		})),
 
 		test("pictures_white", "The colours on white", "Each of the site's colours that something is drawn or written in stands out from white by 4.5 to 1 at least, as WCAG 2 asks of small letters, one with a hue by just that, and the greys by as much as from the board. What the files say is measured too: every letter of every schematic on what is behind it.", async (check) => {
 			const { colors } = pictures.light(camera.colors);

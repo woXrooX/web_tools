@@ -9,19 +9,20 @@
 	- A small one has no letters, dots or notes, and the one in use has an outline.
 	- The border that somebody gave a color is the one thing that looks different with it: how wide it is from far and from near, what takes its place, and where it is on a block that is turned.
 	- The outline of a block that is being placed, one of the library whose own blocks the circuit has not got yet among them, has nothing in it.
+	- The screen, where only what is new is painted again, has what the board draws, with the insides and the dots of currents around them and in them.
 	How it looks, and how it is worked on, was tried in a browser (protocol: MANUAL TESTS).
 */
 const path = require("node:path");
 const loader = require(path.join(__dirname, "load.js"));
 const draw = require(path.join(__dirname, "draw.js"));
-const { Canvas, color_of, box_of, seen_in, difference } = require(path.join(__dirname, "canvas.js"));
+const { Canvas, Squares, color_of, box_of, seen_in, difference } = require(path.join(__dirname, "canvas.js"));
 const { channels_of, read_tokens } = require(path.join(__dirname, "contrast.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
 	loader.load_drawing();
 	const [insides, depth, board, blocks, circuit, parts, cells] = [lookup("Insides"), lookup("Depth"), lookup("Board"), lookup("Blocks"), lookup("Circuit"), lookup("Parts"), lookup("GateCells")];
-	const [camera, background, pictures] = [lookup("Camera"), lookup("Background"), lookup("Pictures")];
+	const [camera, background, pictures, layers_class] = [lookup("Camera"), lookup("Background"), lookup("Pictures"), lookup("Layers")];
 	const { check, same } = draw.tools(lookup);
 	const test = (id, title, about, run) => ({ id: id, group: "Insides", title: title, about: about, run: run });
 	const listed = (wrong) => wrong.length ? wrong.length + ": " + wrong.slice(0, 5).join("; ") : "none";
@@ -520,25 +521,113 @@ function tests(lookup) {
 					for (const index of inner.compiled.segments.keys()) flows.set(index, { current: 0.001, determined: true });
 					inner.live = { flows: flows, readings: new Map(), issues: new Map(), floating: new Set() };
 				}
-				const found = { texts: new Set(), fills: 0, widest: 0, pieces: 0 };
+				const found = { texts: new Set(), fills: 0, widest: 0, pieces: 0, dots: 0 };
 				for (const note of shown_in(notes_of(scene, view, size), { left: room.left + 2, top: room.top + 2, right: room.right - 2, bottom: room.bottom - 2 })) {
 					if (!holds(room, place_of(note), -1)) continue;
 					if (note.kind === "text") found.texts.add(note.text);
 					if (note.kind === "fill" || note.kind === "shape") found.fills++;
 					if (note.kind === "fill") found.widest = Math.max(found.widest, place_of(note).right - place_of(note).left);
-					if (note.kind === "stroke") found.pieces += note.outline.length;
+					// The dots in a row are a line with dashes of no length (Camera.dotted).
+					if (note.kind === "stroke" && note.dash[0] === 0) found.dots++;
+					else if (note.kind === "stroke") found.pieces += note.outline.length;
 				}
 				return found;
 			};
 			const small = drawn(0.24, true);
 			const [large, still] = [drawn(0.26, true), drawn(0.26, false)];
-			checks.push(same("At 24 %, letters", [...small.texts].join(' ') || "none", "none"), same("Junctions and dots", small.fills, 0), check("Lines of its wires and symbols", small.pieces >= pieces, small.pieces, pieces + " or more"));
-			checks.push(same("At 26 %, its note", large.texts.has("A note"), true), check("Junctions", still.fills > 0, still.fills, "some"), check("Pixels across one, whose wires are 4 apart", still.widest < 3, still.widest, "less than 3"), check("Dots besides", large.fills > still.fills, large.fills - still.fills, "some"));
+			checks.push(same("At 24 %, letters", [...small.texts].join(' ') || "none", "none"), same("Junctions and dots", small.fills + small.dots, 0), check("Lines of its wires and symbols", small.pieces >= pieces, small.pieces, pieces + " or more"));
+			checks.push(same("At 26 %, its note", large.texts.has("A note"), true), check("Junctions", still.fills > 0, still.fills, "some"), check("Pixels across one, whose wires are 4 apart", still.widest < 3, still.widest, "less than 3"), check("Dots besides", large.dots > 0 && still.dots === 0, large.dots, "some"));
 			const [before, after, close] = [drawn(0.29, false).texts, drawn(0.31, false).texts, drawn(1.2, false).texts];
 			for (const id of named) checks.push(same(id + "'s name at 29 % and at 31 %", before.has(id) + ", " + after.has(id), "false, true"));
 			checks.push(same("The long one at 31 % and at 120 %", after.has(long) + ", " + close.has(long), "false, true"));
 			return checks;
 		}),
+		test("insides_hide", "The dots of a wire that goes through a box", "A wire with a current runs across the whole board, through the boxes of all three stages. Where what is inside them can be seen it hides the dots in there, and those before and behind each box stay, one for every square of the way; where it is hardly in sight none is left out.", () => {
+			const checks = [];
+			const example = opened("blocks", (project) => project.wires.push({ id: "W99", points: [[2, 5], [46, 5]] }));
+			const size = { width: 1400, height: 700 };
+			for (const [zoom, hides] of [[1.1, true], [0.4, false]]) {
+				const view = { x: 700 - 24 * board.grid * zoom, y: 350 - 5.75 * board.grid * zoom, zoom: zoom };
+				const scene = scene_of(example, '', view, size, '');
+				const flows = new Map();
+				for (const index of scene.compiled.segments.keys()) flows.set(index, { current: 0.001, determined: true });
+				scene.live = { flows: flows, readings: new Map(), issues: new Map(), floating: new Set(), voltage: () => 0, signal: () => null };
+				const rooms = [];
+				for (const { place } of scene.insides) rooms.push(on_canvas(view, place));
+				const row = 5 * board.grid * zoom + view.y;
+				let [inside, outside, expected] = [0, 0, 0];
+				const within = (x) => {
+					for (const { left, top, right, bottom } of rooms)
+						if (x > left + 0.5 && x < right - 0.5 && row > top && row < bottom) return true;
+					return false;
+				};
+				for (const { kind, outline, dash } of notes_of(scene, view, size)) {
+					if (kind !== "stroke" || dash[0] !== 0 || Math.abs(outline[0].from[1] - row) > 1e-6 || Math.abs(outline[0].to[1] - row) > 1e-6) continue;
+					for (let x = outline[0].from[0]; x <= outline[0].to[0]; x += dash[1])
+						if (within(x)) inside++;
+						else outside++;
+				}
+				for (let square = 2; square <= 46; square++)
+					if (!within(square * board.grid * zoom + view.x)) expected++;
+				const name = "At " + Math.round(zoom * 100) + " %";
+				checks.push(same(name + ", boxes on its way", rooms.length, 3), same(name + ", dots beside them", outside, expected), hides ? same(name + ", dots in them", inside, 0) : same(name + ", dots in them", inside, 45 - expected));
+			}
+			return checks;
+		}),
+		test("insides_layers", "Insides on the screen, painted a piece at a time", "The stages and the adder with a current in every wire, on the boards around them and inside, whose dots move from one picture to the next. Then a part inside is pointed at, one is selected, the board is dragged, and zoomed to where the insides are only half in sight. What was kept together with what was painted anew (Layers.js) has in every square of 8 pixels what it has when all is drawn at once.", () => Squares.with_page(() => {
+			const checks = [];
+			const size = { width: 1200, height: 640 };
+			// Every wire and lead of a sheet, and of those inside it, has a current, and its dots have come so far.
+			const flow = (scene, moment) => {
+				const flows = new Map();
+				for (const index of scene.compiled.segments.keys()) {
+					flows.set(index, { current: 0.001, determined: true });
+					scene.phases.set('s' + index, index * 0.37 % 1 + 0.13 * moment);
+				}
+				const readings = new Map();
+				for (const part of scene.document.parts) {
+					const { leads } = parts.types[part.type];
+					if (!leads) continue;
+					const terminals = {};
+					for (const { terminal } of leads(part)) {
+						terminals[terminal] = 0.001;
+						scene.phases.set('p' + part.id + '/' + terminal, 0.13 * moment);
+					}
+					readings.set(part.id, { terminals: terminals });
+				}
+				Object.assign(scene, { live: { flows: flows, readings: readings, issues: new Map(), floating: new Set(), voltage: () => 0, signal: () => null }, still: false });
+				for (const inside of scene.insides) flow(inside.scene, moment);
+			};
+			for (const [id, middle, zooms] of [["blocks", [24, 5.75], [2.2, 0.6, 3]], ["adders", [34, 19.3], [1.1, 2.2, 1.5]]]) {
+				const example = opened(id);
+				const element = Squares.element(size.width, size.height);
+				const layers = new layers_class(element);
+				const look = { colors: tokens, background: background.complete("dot_grid") };
+				const wrong = [];
+				let [dots, seen] = [0, 0];
+				for (let moment = 0; moment < 12; moment++) {
+					const zoom = zooms[Math.floor(moment / 4)];
+					const moved = moment % 4 === 3 ? 25 : 0;
+					const view = { x: 600 - middle[0] * board.grid * zoom + moved, y: 320 - middle[1] * board.grid * zoom + moved, zoom: zoom };
+					const scene = scene_of(example, '', view, size, '');
+					flow(scene, moment);
+					const inner = scene.insides[0].scene;
+					if (moment === 1) inner.hover = inner.document.parts[1].id;
+					if (moment === 6) scene.selection.add(scene.document.parts[0].id);
+					seen += scene.insides.length;
+					const place = { view: view, width: size.width, height: size.height, ratio: 1 };
+					board.elsewhere(Object.assign({ context: layers }, place), look, () => board.show(scene));
+					const plain = Squares.element(size.width, size.height).getContext();
+					board.elsewhere(Object.assign({ context: plain }, place), look, () => board.draw(scene));
+					const count = Squares.apart(element.getContext().squares, plain.squares, true);
+					if (count) wrong.push("picture " + moment + ": " + count + " squares");
+					if (moment % 4 === 2) dots = Math.max(dots, element.getContext().painted);
+					element.getContext().painted = 0;
+				}
+				checks.push(same(id + ", what differs", listed(wrong), "none"), check(id + ", insides in sight in 12 pictures", seen >= 12, seen, "12 or more"), check(id + ", things painted for the dots alone", dots > 0, dots, "some"));
+			}
+			return checks;
+		})),
 		test("insides_in_use", "Which inside is in use", "The first of three stages in use, with its amplifier selected and without. The box of that stage has an outline in ink, and the others, which are the same block, have none. What is drawn in those is the same in both cases, dot for dot.", () => {
 			const checks = [];
 			const example = opened("blocks");

@@ -5,6 +5,9 @@
 	a "stroke" has the outline that it fills or follows, a stroke its width, dashes and ends too; a "shape" is a path that comes often, by its data and where it stands; and a "text" its letters, its font and where its baseline
 	begins, is in the middle or ends. Both were written for this comparison alone and take nothing from SvgCanvas.js, which writes the files. difference says what sets two notes apart, and seen_in which of them reach into a picture.
 
+	And two canvases that keep a picture, for one that is put together from pieces: Squares (layers.js) what was painted in each square of 8 pixels, and Strips (scope.js) which lines go through each column of pixels. Either can be laid onto another one, and
+	what was painted over or wiped away is no longer in it.
+
 	An outline is a list of pieces: straight ones, { from, to }, and arcs, { middle, radius, begin, sweep }. far(one, other) is how far the points of either are from the other, so the way it was drawn, from which corner and in which
 	direction, does not count.
 */
@@ -258,7 +261,7 @@ class Canvas {
 	arc(x, y, radius, start, end, counterclockwise = false) {
 		const turn = 2 * Math.PI;
 		let sweep = end - start;
-		if (Math.abs(sweep) >= turn && counterclockwise === sweep < 0) sweep = counterclockwise ? -turn : turn;
+		if (Math.abs(sweep) >= turn && Boolean(counterclockwise) === sweep < 0) sweep = counterclockwise ? -turn : turn;
 		else sweep = counterclockwise ? -(((-sweep % turn) + turn) % turn) : ((sweep % turn) + turn) % turn;
 		const matrix = this.#matrix;
 		const first = applied(matrix, x + radius * Math.cos(start), y + radius * Math.sin(start));
@@ -372,6 +375,366 @@ class Canvas {
 		if (typeof style === "string") return { color: color_of(style, this.globalAlpha) };
 		const { kind, start, end, stops, inner = 0 } = style;
 		return { gradient: kind, start: applied(this.#matrix, start[0], start[1]), end: applied(this.#matrix, end[0], end[1]), alpha: this.globalAlpha, colors: shades(stops, inner, 1, 1) };
+	}
+}
+
+// ---- canvases that keep a picture ----
+
+// The element of one of the two below (kind), as document.createElement gives it, with lose(): its browser's graphics process ends, and with it all that was painted, and then it can be painted on again. As in a browser, another size empties it.
+function element_of(kind, width, height) {
+	const size = { width: width, height: height };
+	const listeners = [];
+	const element = {
+		getContext: () => context,
+		addEventListener: (type, work) => listeners.push([type, work]),
+		lose: () => {
+			context.empty();
+			for (const [type, work] of listeners)
+				if (type === "contextrestored") work();
+		}
+	};
+	for (const name of ["width", "height"])
+		Object.defineProperty(element, name, {
+			get: () => size[name],
+			set: (value) => {
+				size[name] = value;
+				context.empty();
+			}
+		});
+	const context = new kind(element);
+	return element;
+}
+
+const side = 8;
+
+/*
+	A canvas whose picture is what was painted in each of its squares, in order: of two pictures with the same in every square one looks like the other. What a plane that nothing shows through covers as a whole is gone. As in a browser, how strongly
+	something shows goes in steps of a 255th.
+*/
+class Squares extends Canvas {
+	/////////////////////////// Static
+
+	/////////// Variables
+
+	// A short name for each thing that was ever painted, by all that it is made of. That of a plane that nothing shows through begins with "=".
+	static #names = new Map();
+
+
+	/////////// APIs
+
+	// What a square has when something (above) comes over what is in it.
+	static over(below, above) {
+		return above.startsWith('=') ? above : below + above;
+	}
+
+	// How many squares of two pictures differ. any_order: whether the things in one may have come in another order, as where the dots of the currents are painted after all that lies under them.
+	static apart(one, other, any_order = false) {
+		if (one.length !== other.length) return Infinity;
+		const sorted = (square) => square.split(' ').sort().join(' ');
+		let count = 0;
+		for (let index = 0; index < one.length; index++)
+			if (one[index] !== other[index] && !(any_order && sorted(one[index]) === sorted(other[index]))) count++;
+		return count;
+	}
+
+	// Runs work with a page that has such canvases, and then the page is as it was. Work is given the list of the elements that were asked for so far.
+	static with_page(work) {
+		const made = [];
+		const kept = globalThis.document;
+		globalThis.document = {
+			createElement: () => {
+				made.push(Squares.element());
+				return made[made.length - 1];
+			}
+		};
+		try {
+			return work(made);
+		}
+		finally {
+			if (kept === undefined) delete globalThis.document;
+			else globalThis.document = kept;
+		}
+	}
+
+	static element(width = 0, height = 0) {
+		return element_of(Squares, width, height);
+	}
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	globalCompositeOperation = "source-over";
+	// What each square has, row by row: the names of what was painted there, one after the other.
+	squares = [];
+	// How many things were painted on it, and how many squares were laid onto it from others.
+	painted = 0;
+	laid = 0;
+
+	#columns = 0;
+
+
+	/////////// APIs
+
+	constructor(canvas) {
+		super(canvas);
+		let alpha = 1;
+		Object.defineProperty(this, "globalAlpha", { get: () => alpha, set: (value) => alpha = Math.round(value * 255) / 255 });
+		this.empty();
+	}
+
+	empty() {
+		const { width, height } = this.canvas;
+		this.#columns = Math.ceil(width / side);
+		this.squares = new Array(this.#columns * Math.ceil(height / side)).fill('');
+	}
+
+	fill(shape = null) {
+		super.fill(shape);
+		this.#take();
+	}
+
+	stroke() {
+		super.stroke();
+		this.#take();
+	}
+
+	fillRect(x, y, width, height) {
+		super.fillRect(x, y, width, height);
+		this.#take();
+	}
+
+	strokeRect(x, y, width, height) {
+		super.strokeRect(x, y, width, height);
+		this.#take();
+	}
+
+	fillText(text, x, y, widest = Infinity) {
+		super.fillText(text, x, y, widest);
+		this.#take();
+	}
+
+	clearRect(x, y, width, height) {
+		for (const index of this.#inside({ left: x, top: y, right: x + width, bottom: y + height }, true)) this.squares[index] = '';
+	}
+
+	// The whole of another one, or the part of it that goes to the same place.
+	drawImage(canvas, left, top, width = canvas.width, height = canvas.height) {
+		const { squares } = canvas.getContext("2d");
+		for (const index of this.#inside({ left: left, top: top, right: left + width, bottom: top + height }, true)) {
+			this.squares[index] = this.globalCompositeOperation === "copy" ? squares[index] : Squares.over(this.squares[index], squares[index]);
+			this.laid++;
+		}
+	}
+
+
+	/////////// Helpers
+
+	// What was just noted is painted.
+	#take() {
+		for (const note of this.notes.splice(0)) {
+			const { clips, ...rest } = note;
+			const key = JSON.stringify(rest);
+			if (!Squares.#names.has(key)) Squares.#names.set(key, Squares.#names.size + ' ');
+			const name = Squares.#names.get(key);
+			const plane = note.kind === "fill" && note.paint.color && note.paint.color[3] === 1 && Squares.#level(note.outline);
+			const found = new Set();
+			for (let box of Squares.#boxes(note)) {
+				for (const clip of clips) {
+					const { left, top, right, bottom } = box_of(clip);
+					box = { left: Math.max(box.left, left), top: Math.max(box.top, top), right: Math.min(box.right, right), bottom: Math.min(box.bottom, bottom) };
+				}
+				for (const index of this.#inside(box)) {
+					if (!found.has(index)) this.squares[index] = Squares.over(this.squares[index], plane && this.#covers(box, index) ? '=' + name : name);
+					found.add(index);
+				}
+			}
+			this.painted++;
+		}
+	}
+
+	// The squares that a box reaches into. whole: each of them has to be in it as a whole, or as much of it as there is of the canvas.
+	#inside({ left, top, right, bottom }, whole = false) {
+		const { width, height } = this.canvas;
+		const found = [];
+		if (!(right > left) || !(bottom > top) || left >= width || top >= height) return found;
+		if (whole && (left % side || top % side || (right % side && right < width) || (bottom % side && bottom < height))) throw new Error("No whole squares: " + [left, top, right, bottom].join(' '));
+		for (let row = Math.max(0, Math.floor(top / side)); row < Math.ceil(Math.min(height, bottom) / side); row++)
+			for (let column = Math.max(0, Math.floor(left / side)); column < Math.ceil(Math.min(width, right) / side); column++) found.push(row * this.#columns + column);
+		return found;
+	}
+
+	// Whether a box has all of a square, or as much of it as there is of the canvas.
+	#covers({ left, top, right, bottom }, index) {
+		const [x, y] = [index % this.#columns * side, Math.floor(index / this.#columns) * side];
+		return left <= x && top <= y && right >= Math.min(x + side, this.canvas.width) && bottom >= Math.min(y + side, this.canvas.height);
+	}
+
+	// Whether an outline is a rectangle that lies level, with plain corners.
+	static #level(outline) {
+		if (outline.length !== 4) return false;
+		for (const { from, to } of outline)
+			if (!from || (from[0] !== to[0] && from[1] !== to[1])) return false;
+		return true;
+	}
+
+	// The box that something noted is in. Of a row of dots, which is a line whose dashes have no length (Camera.js, dotted), each dot has its own.
+	static #boxes({ kind, outline, width, dash, data, matrix, at, text, size, turned, anchor }) {
+		if (kind === "stroke" && dash[0] === 0 && outline.length === 1) {
+			const [{ from, to }] = outline;
+			const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+			const dots = [];
+			for (let along = 0; along <= long; along += dash[1]) {
+				const [x, y] = [from[0] + (to[0] - from[0]) * along / long, from[1] + (to[1] - from[1]) * along / long];
+				dots.push({ left: x - width / 2, top: y - width / 2, right: x + width / 2, bottom: y + width / 2 });
+			}
+			return dots;
+		}
+		const points = [];
+		if (kind === "shape") {
+			// Squares alone, as the holes of a board are.
+			for (const [, x, y, across] of data.matchAll(/M(-?[\d.]+) (-?[\d.]+)h([\d.]+)/g)) points.push(applied(matrix, Number(x), Number(y)), applied(matrix, Number(x) + Number(across), Number(y) + Number(across)));
+		}
+		else if (kind === "text") {
+			const long = text.length * letter.width * size;
+			const from = anchor === "start" ? 0 : anchor === "end" ? -long : -long / 2;
+			for (const x of [from, from + long])
+				for (const y of [-letter.up * size, letter.down * size]) points.push(applied([...turned, ...at], x, y));
+		}
+		else {
+			const { left, top, right, bottom } = box_of(outline);
+			const half = kind === "stroke" ? width / 2 : 0;
+			points.push([left - half, top - half], [right + half, bottom + half]);
+		}
+		const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+		for (const [x, y] of points) {
+			box.left = Math.min(box.left, x);
+			box.top = Math.min(box.top, y);
+			box.right = Math.max(box.right, x);
+			box.bottom = Math.max(box.bottom, y);
+		}
+		return [box];
+	}
+}
+
+/*
+	A canvas whose picture is which lines go through each column of its pixels, in order: { look, from, to, along }, their colour, width and dashes, at which height they cross its middle, or from where to where one goes that is upright there, and how far
+	a dashed one has come since its beginning, in the length of its dashes. What is filled or written is not in it.
+*/
+class Strips extends Canvas {
+	/////////////////////////// Static
+
+	/////////// APIs
+
+	static element(width = 0, height = 0) {
+		return element_of(Strips, width, height);
+	}
+
+	// How many columns of two pictures differ, by more than a millionth of a pixel.
+	static apart(one, other) {
+		if (one.length !== other.length) return Infinity;
+		let count = 0;
+		for (let index = 0; index < one.length; index++)
+			if (!Strips.#alike(one[index], other[index])) count++;
+		return count;
+	}
+
+
+	/////////// Helpers
+
+	static #alike(one, other) {
+		if (one.length !== other.length) return false;
+		for (let index = 0; index < one.length; index++) {
+			const [line, same] = [one[index], other[index]];
+			if (line.look !== same.look || Math.abs(line.from - same.from) > 1e-6 || Math.abs(line.to - same.to) > 1e-6) return false;
+			// Just before the end of a dash and its gap is where the next one begins.
+			const away = Math.abs(line.along - same.along);
+			if (Math.min(away, Math.abs(away - line.period)) > 1e-6) return false;
+		}
+		return true;
+	}
+
+
+	/////////////////////////// Object
+
+	/////////// Variables
+
+	columns = [];
+	// How many columns were wiped so far: where something is drawn anew.
+	wiped = 0;
+
+
+	/////////// APIs
+
+	constructor(canvas) {
+		super(canvas);
+		this.empty();
+	}
+
+	empty() {
+		this.columns = [];
+		for (let column = 0; column < this.canvas.width; column++) this.columns.push([]);
+	}
+
+	fill() {}
+
+	fillRect() {}
+
+	fillText() {}
+
+	stroke() {
+		super.stroke();
+		this.#take();
+	}
+
+	// Whole columns alone.
+	clearRect(x, y, width, height) {
+		super.fillRect(x, y, width, height);
+		const { left, top, right, bottom } = box_of(this.notes.pop().outline);
+		if (top > 0 || bottom < this.canvas.height - 1e-6) throw new Error("No whole columns: from " + top + " to " + bottom);
+		for (let column = Math.max(0, Math.round(left)); column < Math.min(this.canvas.width, Math.round(right)); column++) {
+			this.columns[column] = [];
+			this.wiped++;
+		}
+	}
+
+	// A part of another one, as large as it is there.
+	drawImage(canvas, left, top, width, height, x, y) {
+		const { columns } = canvas.getContext("2d");
+		if (left < 0 || left + width > canvas.width) throw new Error("More than there is: " + left + " to " + (left + width) + " of " + canvas.width);
+		for (let column = 0; column < width; column++)
+			for (const line of columns[left + column]) this.columns[x + column].push(Object.assign({}, line, { from: line.from + y - top, to: line.to + y - top }));
+	}
+
+
+	/////////// Helpers
+
+	// What was just noted goes into the columns.
+	#take() {
+		for (const { outline, width, dash, paint, clips } of this.notes.splice(0)) {
+			let [first, end] = [0, this.canvas.width];
+			for (const clip of clips) {
+				const { left, right } = box_of(clip);
+				[first, end] = [Math.max(first, Math.round(left)), Math.min(end, Math.round(right))];
+			}
+			let period = 0;
+			for (const length of dash) period += length;
+			const look = paint.color.join(' ') + ", " + width + ", " + dash.join(' ');
+			let along = 0;
+			for (const { from: [x, y], to: [next_x, next_y] } of outline) {
+				const long = Math.hypot(next_x - x, next_y - y);
+				const upright = x === next_x;
+				// One whose edge is that of a column has nothing in the next, whichever way its place was rounded.
+				const [from, to] = upright ? [Math.floor(x - width / 2 + 1e-6), Math.ceil(x + width / 2 - 1e-6)] : [Math.ceil(Math.min(x, next_x) - 0.5), Math.ceil(Math.max(x, next_x) - 0.5)];
+				for (let column = Math.max(first, from); column < Math.min(end, to); column++) {
+					const share = upright ? 0 : (column + 0.5 - x) / (next_x - x);
+					const height = y + (next_y - y) * share;
+					this.columns[column].push({ look: look, from: height, to: upright ? next_y : height, along: period ? (along + long * share) % period : 0, period: period });
+				}
+				along += long;
+			}
+		}
 	}
 }
 
@@ -632,4 +995,4 @@ function difference(one, other, near = 0.03) {
 	return apart(one.dash, other.dash) > 0.002 ? "the line's dashes" : null;
 }
 
-module.exports = { Canvas: Canvas, read: read, color_of: color_of, box_of: box_of, seen_in: seen_in, difference: difference };
+module.exports = { Canvas: Canvas, Squares: Squares, Strips: Strips, read: read, color_of: color_of, box_of: box_of, seen_in: seen_in, difference: difference };

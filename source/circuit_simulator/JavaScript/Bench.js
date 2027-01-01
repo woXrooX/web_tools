@@ -41,8 +41,12 @@ class Bench extends Camera {
 	static #value_zoom = 1.15;
 	// Screen pixels: the least distance between two leads of a part for each to have a handle of its own.
 	static #handle_gap = 18;
-	// The drawing of each type of board, made once, in holes: Map(type -> { bevels, holes, strips: Map(strip's key -> its box) }). The first two are shapes for #fill_shape: { data, path }.
+	/*
+		The drawing of each type of board, made once, in holes: Map(type -> { rails, stretches }). rails: Map(the key of a rail's strip -> its box). stretches: the board from left to right, some columns at a time (#stretch),
+		each { first, strips, bevels, holes }: its first column, the boxes of its columns' strips as rails has them, and two shapes for #fill_shape, { data, path, box }.
+	*/
 	static #drawings = new Map();
+	static #stretch = 5;
 
 
 	/////////// APIs
@@ -96,7 +100,10 @@ class Bench extends Camera {
 		const net = this.#net_members(scene);
 		const tints = this.#strip_tints(scene);
 
-		for (const board of document.boards) this.#draw_board(context, board, selection.has(board.id), tints, net, scene);
+		for (const board of document.boards) {
+			this.piece(context);
+			this.#draw_board(context, board, selection.has(board.id), tints, net, scene);
+		}
 
 		// The parts: what lies under each body, the body, and what goes over it.
 		const states = [];
@@ -112,9 +119,19 @@ class Bench extends Camera {
 			if (scene.hover === part.id || selection.has(part.id)) color = this.colors.ink;
 			states.push({ part: part, spot: spot, body: Breadboard.body(part, spot), reading: reading, issues: issues, damaged: damaged.has(part.id), outline: color, selected: selection.has(part.id) });
 		}
-		for (const state of states) this.#draw_part(context, state, 1);
-		for (const jumper of document.jumpers) this.#draw_jumper(context, wiring.ways.get(jumper.id), jumper.color, selection.has(jumper.id) || scene.hover === jumper.id, highlight.parts.get(jumper.id), 1);
-		if (live && scene.settings.dots && scene.flows) this.#draw_dots(context, document, wiring, scene.flows, scene);
+		for (const state of states) {
+			this.piece(context);
+			this.#draw_part(context, state, 1);
+		}
+		for (const jumper of document.jumpers) {
+			this.piece(context);
+			this.#draw_jumper(context, wiring.ways.get(jumper.id), jumper.color, selection.has(jumper.id) || scene.hover === jumper.id, highlight.parts.get(jumper.id), 1);
+		}
+		if (live && scene.settings.dots && scene.flows) {
+			this.onto(context, "dots");
+			this.#draw_dots(context, document, wiring, scene.flows, scene);
+		}
+		this.onto(context, "over");
 		if (preview.ghost) {
 			const spot = Breadboard.spot(preview.ghost);
 			if (Packages.of(preview.ghost).mount !== "flag") this.#draw_part(context, { part: preview.ghost, spot: spot, body: Breadboard.body(preview.ghost, spot), reading: null, issues: [], damaged: false, outline: null, selected: false }, 0.7);
@@ -128,7 +145,11 @@ class Bench extends Camera {
 		for (const part of document.parts)
 			if (spots.has(part.id) && Packages.of(part).mount === "flag") this.#draw_flag(context, part, spots.get(part.id), selection.has(part.id) || scene.hover === part.id, 1);
 		if (preview.ghost && Packages.of(preview.ghost).mount === "flag") this.#draw_flag(context, preview.ghost, Breadboard.spot(preview.ghost), true, 0.8);
-		for (const state of states) this.#draw_caption(context, document, state, scene);
+		for (const state of states) {
+			this.piece(context);
+			this.#draw_caption(context, document, state, scene);
+		}
+		this.piece(context);
 		this.#draw_tray(context, document, wiring, scene.still);
 		for (const mistake of (wiring.mistakes || []).concat(scene.overloads || [])) this.#draw_places(context, mistake.places);
 		this.draw_probes(context, scene, (probe) => this.probe_place(document, scene.compiled, wiring, probe));
@@ -590,33 +611,18 @@ class Bench extends Camera {
 		context.fillStyle = this.#plastic.bevel;
 		context.fillRect(box.left, channel - 0.5, width, 0.1);
 
-		// Strips: those in use in their voltage's colour, the touched net's and the selected one darker.
-		for (const [key, area] of drawing.strips) {
-			const strip = board.id + ':' + key;
-			if (tints.has(strip)) {
-				context.globalAlpha = 0.55;
-				context.fillStyle = tints.get(strip);
-				context.fillRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
-				context.globalAlpha = 1;
-			}
-			if ((net && net.strips.has(strip)) || scene.strip === strip) {
-				context.beginPath();
-				context.roundRect(area.left, area.top, area.right - area.left, area.bottom - area.top, 0.2);
-				context.globalAlpha = 0.22;
-				context.fillStyle = this.colors.well;
-				context.fill();
-				context.globalAlpha = 1;
-				context.strokeStyle = this.colors.well;
-				context.lineWidth = 0.09;
-				context.stroke();
-			}
-		}
+		this.#draw_strips(context, board, drawing.rails, tints, net, scene);
 		this.#draw_rails(context, type);
-		context.fillStyle = this.#plastic.bevel;
-		this.#fill_shape(context, drawing.bevels);
-		context.fillStyle = this.#plastic.hole;
-		this.#fill_shape(context, drawing.holes);
-		this.#draw_print(context, type, box);
+		// Where something changes on the board, only the stretches near it are painted again (Layers.js).
+		for (const stretch of drawing.stretches) {
+			this.piece(context);
+			this.#draw_strips(context, board, stretch.strips, tints, net, scene);
+			context.fillStyle = this.#plastic.bevel;
+			this.#fill_shape(context, stretch.bevels);
+			context.fillStyle = this.#plastic.hole;
+			this.#fill_shape(context, stretch.holes);
+			this.#draw_print(context, type, box, stretch.first);
+		}
 		this.use_world(context);
 	}
 
@@ -639,16 +645,42 @@ class Bench extends Camera {
 		}
 	}
 
-	// The letters of the rows at both ends, and the numbers of the columns, 1 and every fifth, above row J and below row A. Too small to read, they are left out.
-	static #draw_print(context, type, box) {
+	// Strips, by their keys with their boxes: those in use in their voltage's colour, the touched net's and the selected one darker.
+	static #draw_strips(context, board, strips, tints, net, scene) {
+		for (const [key, area] of strips) {
+			const strip = board.id + ':' + key;
+			if (tints.has(strip)) {
+				context.globalAlpha = 0.55;
+				context.fillStyle = tints.get(strip);
+				context.fillRect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+				context.globalAlpha = 1;
+			}
+			if ((net && net.strips.has(strip)) || scene.strip === strip) {
+				context.beginPath();
+				context.roundRect(area.left, area.top, area.right - area.left, area.bottom - area.top, 0.2);
+				context.globalAlpha = 0.22;
+				context.fillStyle = this.colors.well;
+				context.fill();
+				context.globalAlpha = 1;
+				context.strokeStyle = this.colors.well;
+				context.lineWidth = 0.09;
+				context.stroke();
+			}
+		}
+	}
+
+	// What is printed on a stretch of a board, by its first column: the numbers of every fifth column and of the first, and at the board's ends the letters of its rows. Where it would be too small to read, nothing.
+	static #draw_print(context, type, box, first) {
 		if (this.view.zoom * this.grid * 0.6 < 5) return;
 		context.fillStyle = this.#plastic.print;
+		const last = Math.min(type.columns, first + this.#stretch - 1);
 		for (const row of type.rows) {
-			this.#text(context, row.letter.toUpperCase(), (box.left - 0.35) / 2, row.y, 0.62);
-			this.#text(context, row.letter.toUpperCase(), (box.right + type.columns - 1 + 0.35) / 2, row.y, 0.62);
+			if (first === 1) this.#text(context, row.letter.toUpperCase(), (box.left - 0.35) / 2, row.y, 0.62);
+			if (last === type.columns) this.#text(context, row.letter.toUpperCase(), (box.right + type.columns - 1 + 0.35) / 2, row.y, 0.62);
 		}
 		const [top, bottom] = [type.rows[0].y - 0.85, type.rows[type.rows.length - 1].y + 0.85];
-		for (let column = 1; column <= type.columns; column += column === 1 ? 4 : 5) {
+		for (let column = first; column <= last; column++) {
+			if (column !== 1 && column % 5) continue;
 			this.#text(context, String(column), column - 1, top, 0.56);
 			this.#text(context, String(column), column - 1, bottom, 0.56);
 		}
@@ -669,30 +701,42 @@ class Bench extends Camera {
 	// A type's holes and strips, for drawing them (#drawings).
 	static #drawing(key) {
 		if (this.#drawings.has(key)) return this.#drawings.get(key);
-		const drawing = { bevels: { data: '', path: null }, holes: { data: '', path: null }, strips: new Map() };
+		const drawing = { rails: new Map(), stretches: [] };
+		const nowhere = () => ({ left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+		const reach = (box, { x, y }, half) => {
+			box.left = Math.min(box.left, x - half);
+			box.top = Math.min(box.top, y - half);
+			box.right = Math.max(box.right, x + half);
+			box.bottom = Math.max(box.bottom, y + half);
+		};
 		const square = ({ x, y }, half) => `M${(x - half).toFixed(2)} ${(y - half).toFixed(2)}h${2 * half}v${2 * half}h${-2 * half}z`;
+		for (let first = 1; first <= Breadboard.types[key].columns; first += this.#stretch) {
+			const box = nowhere();
+			drawing.stretches.push({ first: first, strips: new Map(), bevels: { data: '', path: null, box: box }, holes: { data: '', path: null, box: box } });
+		}
 		for (const hole of Breadboard.holes(key)) {
-			drawing.bevels.data += square(hole, 0.25);
-			drawing.holes.data += square(hole, 0.16);
-			if (!drawing.strips.has(hole.strip)) drawing.strips.set(hole.strip, { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
-			const area = drawing.strips.get(hole.strip);
-			area.left = Math.min(area.left, hole.x - 0.42);
-			area.top = Math.min(area.top, hole.y - 0.42);
-			area.right = Math.max(area.right, hole.x + 0.42);
-			area.bottom = Math.max(area.bottom, hole.y + 0.42);
+			const { strips, bevels, holes } = drawing.stretches[Math.floor((hole.column - 1) / this.#stretch)];
+			bevels.data += square(hole, 0.25);
+			holes.data += square(hole, 0.16);
+			reach(bevels.box, hole, 0.25);
+			// A row has a letter, and a rail a name.
+			const list = hole.row.length === 1 ? strips : drawing.rails;
+			if (!list.has(hole.strip)) list.set(hole.strip, nowhere());
+			reach(list.get(hole.strip), hole, 0.42);
 		}
 		this.#drawings.set(key, drawing);
 		return drawing;
 	}
 
-	// Fills a shape that comes often, { data: its path as SVG writes it, path: the same for a canvas, made when it is first drawn }.
+	// Fills a shape that comes often, { data: its path as SVG writes it, path: the same for a canvas, made when it is first drawn, box: one that it is in }.
 	static #fill_shape(context, shape) {
 		if (context instanceof SvgCanvas) {
 			context.fill_shape(shape.data);
 			return;
 		}
 		if (!shape.path) shape.path = new Path2D(shape.data);
-		context.fill(shape.path);
+		if (context instanceof Layers) context.fill_shape(shape);
+		else context.fill(shape.path);
 	}
 
 	// ---- parts and wires ----
@@ -823,6 +867,9 @@ class Bench extends Camera {
 	*/
 	static #draw_dots(context, document, wiring, flows, { phases, arrows, settings }) {
 		this.use_world(context);
+		const parts = new Map();
+		for (const part of document.parts) parts.set(part.id, part);
+		const flowing = [];
 		for (let index = 0; index < wiring.segments.length; index++) {
 			const segment = wiring.segments[index];
 			const flow = flows.get(index);
@@ -830,17 +877,18 @@ class Bench extends Camera {
 			const { arrow } = arrows ? arrows.get('b' + index) || { arrow: Arrows.of(flow.current, flow.current, settings) } : { arrow: null };
 			if (arrows ? !arrow : Math.abs(flow.current) < 1e-15) continue;
 			let path = segment.lead === null ? wiring.ways.get(segment.id) : null;
-			if (segment.lead !== null) {
-				const part = this.#part(document, segment.id);
-				path = this.lead_path(part, wiring.spots.get(part.id), segment.lead);
-			}
-			if (!path) continue;
-			for (const [color, edge] of [["rgba(0, 0, 0, 0.6)", 1], [this.colors.ink, 0]]) {
-				context.fillStyle = color;
-				if (arrow) this.arrows_along(context, path, arrow.way, this.#dot * arrow.size + edge);
-				else this.dots_along(context, path, phases.get('b' + index) || 0, this.#dot + edge);
-			}
+			if (segment.lead !== null) path = this.lead_path(parts.get(segment.id), wiring.spots.get(segment.id), segment.lead);
+			if (path) flowing.push({ path: path, arrow: arrow, phase: phases.get('b' + index) || 0 });
 		}
+		context.save();
+		for (const [color, edge] of [["rgba(0, 0, 0, 0.6)", 1], [this.colors.ink, 0]]) {
+			context.fillStyle = color;
+			this.dotted(context, color, this.#dot + edge);
+			for (const { path, arrow, phase } of flowing)
+				if (arrow) this.arrows_along(context, path, arrow.way, this.#dot * arrow.size + edge);
+				else this.dots_along(context, path, phase);
+		}
+		context.restore();
 	}
 
 	// ---- marks, in pixels of the canvas ----

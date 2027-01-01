@@ -263,6 +263,10 @@ class App {
 	static #elements = {};
 	static #last_frame = 0;
 	static #needs_draw = true;
+	// Where nothing has happened for so long (after) and nothing moves, the next frame comes only after a while (beat), in milliseconds (#frame): when something happened last, as performance.now() has it, and the timer of the frame that is waited for, or null.
+	static #quiet = { after: 1000, beat: 100 };
+	static #stirred = 0;
+	static #waiting = null;
 	static #save_timer = 0;
 	static #dirty = false;
 	// What was last written of the open circuit, without its views, as text (#content), or null before it is written for the first time after it was opened or came from another tab; and the times of change that it had as this tab read and stored it (Store.put).
@@ -520,6 +524,7 @@ class App {
 		// Deeper than a circuit without blocks, where there is something to see.
 		Board.zoom_range = (point) => Depth.zooms(this.project, this.path, Board.view, point, [Camera.min_zoom, Camera.max_zoom]);
 		Bench.start(this.#elements.bench);
+		for (const view of [Board, Bench]) view.context.on_lost = () => this.request_draw();
 		Views.jumps = this.#less_motion;
 		Views.start(this.#elements.viewport);
 		Scope.start(this.#elements.scope_canvas);
@@ -571,7 +576,7 @@ class App {
 		}).observe(this.#elements.analyzer_canvas);
 		new ResizeObserver(() => this.#sweep_plot.resize()).observe(this.#elements.sweep_canvas);
 		new ResizeObserver(() => this.#gate_plot.resize()).observe(this.#elements.gate_canvas);
-		requestAnimationFrame((time) => this.#frame(time));
+		this.#ask_frame();
 		await Runner.start((message) => this.#answer(message));
 		if (Viewing.on) await this.#open_viewed();
 		else await this.#open_first();
@@ -584,6 +589,7 @@ class App {
 
 	static request_draw() {
 		this.#needs_draw = true;
+		this.#stir();
 	}
 
 	/*
@@ -2397,7 +2403,7 @@ class App {
 		const mode = rows.length ? this.#scope_mode || (rows.length === traces.length ? "logic" : "traces") : "traces";
 		const logic = mode === "logic";
 		for (const group of document.querySelectorAll(".scope_mode")) {
-			group.hidden = !rows.length;
+			LiveText.set_property(group, "hidden", !rows.length);
 			for (const button of group.children) {
 				const pressed = String(button.dataset.show === mode);
 				if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
@@ -4319,7 +4325,23 @@ class App {
 		}
 		this.#update_readout();
 		Focus.keep();
-		requestAnimationFrame((next) => this.#frame(next));
+		// A device whose page asks for one frame after the other can't rest between them, also where none of them shows anything new.
+		const moves = this.running || Runner.busy || seconds || this.#needs_draw || this.#moved || this.#reveal_pending || Views.flying();
+		if (moves || time - this.#stirred < this.#quiet.after) this.#ask_frame();
+		else this.#waiting = setTimeout(() => this.#ask_frame(), this.#quiet.beat);
+	}
+
+	static #ask_frame() {
+		this.#waiting = null;
+		requestAnimationFrame((time) => this.#frame(time));
+	}
+
+	// Something happened that can show: a frame that is still waited for comes now.
+	static #stir() {
+		this.#stirred = performance.now();
+		if (this.#waiting === null) return;
+		clearTimeout(this.#waiting);
+		this.#ask_frame();
 	}
 
 	// Whether a press, a drag or a gesture is in progress in either view.
@@ -4376,13 +4398,13 @@ class App {
 				if (element && element.offsetHeight) legend_lift += element.offsetHeight + 8;
 		this.#moving = new Set();
 		const drawn = new Set(['']);
-		if (Views.shows("schematic")) Board.draw(Object.assign(this.#board_scene(editing, net, measured, drawn), { free: Views.free_area(), legend: true, legend_lift: legend_lift }));
+		if (Views.shows("schematic")) Board.show(Object.assign(this.#board_scene(editing, net, measured, drawn), { free: Views.free_area(), legend: true, legend_lift: legend_lift }));
 		this.#drop_sheets(drawn);
 		// The breadboard is the circuit's own, whatever sheet is in use.
 		if (Views.shows("breadboard")) {
 			const selection = this.path ? new Set() : Editor.selection;
 			this.#moving.add('');
-			this.within('', () => Bench.draw(Object.assign(this.#with_between(this.#scene_of("breadboard", this.#scene(editing, measured), editing), measured), {
+			this.within('', () => Bench.show(Object.assign(this.#with_between(this.#scene_of("breadboard", this.#scene(editing, measured), editing), measured), {
 				selection: selection,
 				hover: Editor.pointed ? null : Editor.hover,
 				still: Viewing.on,
@@ -5074,6 +5096,7 @@ class App {
 
 	static #bind() {
 		const elements = this.#elements;
+		for (const type of ["pointermove", "pointerdown", "pointerup", "click", "keydown", "wheel", "input", "change", "focusin", "resize"]) window.addEventListener(type, () => this.#stir(), { capture: true, passive: true });
 		elements.run_button.addEventListener("click", () => this.toggle_run());
 		elements.reset_button.addEventListener("click", () => this.reset());
 		elements.clock_button.addEventListener("click", () => this.run_clocks(1));
@@ -5247,11 +5270,16 @@ class App {
 			if (await Store.come_back()) this.#look_again();
 		});
 		document.addEventListener("visibilitychange", () => {
-			if (document.visibilityState === "hidden") this.#save();
-			else {
-				this.#pace = null;
-				this.#look_again();
+			if (document.visibilityState === "hidden") {
+				this.#save();
+				// Safari says nothing where its graphics process ends meanwhile, and what was painted goes with it.
+				for (const view of [Board, Bench]) view.context.forget();
+				Scope.forget();
+				return;
 			}
+			this.#pace = null;
+			this.#look_again();
+			this.request_draw();
 		});
 	}
 
@@ -5876,7 +5904,7 @@ class App {
 		const shows = Editor.selection.size && Editor.tool === "select" && !this.#busy() && !this.#value_editing && !this.#selected_strip(Editor.selection);
 		const place = shows ? Views.selection_place() : null;
 		if (!place) {
-			bar.hidden = true;
+			LiveText.set_property(bar, "hidden", true);
 			return;
 		}
 		const { view, box, free } = place;
@@ -5903,15 +5931,18 @@ class App {
 		const { fixed } = this.document;
 		let removable = !fixed;
 		for (const { id } of this.document.probes) removable = removable || Editor.selection.has(id);
-		elements.action_open.hidden = !single;
-		elements.action_block.hidden = fixed || !carries || Boolean(single) || Editor.selection.size < 2;
-		elements.action_rotate.hidden = fixed || (on_bench ? !turns : !parts);
-		elements.action_flip_x.hidden = fixed || on_bench || !parts;
-		elements.action_flip_y.hidden = fixed || on_bench || !parts;
-		elements.action_delete.hidden = !removable;
-		elements.action_turn.hidden = !on_bench || !turns;
-		elements.action_off.hidden = !on_bench || !placed;
-		bar.hidden = false;
+		const hidden = {
+			action_open: !single,
+			action_block: fixed || !carries || Boolean(single) || Editor.selection.size < 2,
+			action_rotate: fixed || (on_bench ? !turns : !parts),
+			action_flip_x: fixed || on_bench || !parts,
+			action_flip_y: fixed || on_bench || !parts,
+			action_delete: !removable,
+			action_turn: !on_bench || !turns,
+			action_off: !on_bench || !placed
+		};
+		for (const id of Object.keys(hidden)) LiveText.set_property(elements[id], "hidden", Boolean(hidden[id]));
+		LiveText.set_property(bar, "hidden", false);
 		const width = bar.offsetWidth;
 		const height = bar.offsetHeight;
 		const gap = 8;

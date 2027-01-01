@@ -7,6 +7,10 @@
 	value of every pixel column, so a fast edge between two drawn columns is never hidden. The probes share one list
 	of times (all are sampled together); the last history views of circuit time are kept (history), at most limit
 	points, and a view that holds still keeps its points while it shows. What a trace reads is Waveform.js's.
+	With many points in view the grid and the traces roll on, as on paper (Roll.js): what is drawn stays, and each frame adds
+	what is new at the right. For that, places across are whole pixels counted from time 0 on, and the view starts on one
+	(#axis): a point stays in the column that it fell into, and nothing of a trace depends on where the view is. All else that
+	its looks depend on is in a key (#roll_on), and with another one, as when autoscale fits the range anew, all is drawn anew.
 
 	The view. Time runs across. Live, the view ends at the present, window long (5 times the rate) until zoomed, or
 	with a trigger it sits around the trigger (below); panned, it holds still where it was put, and Live brings it
@@ -101,6 +105,9 @@ class Scope {
 	// Why the level typed last could not be read (Units.read), shown in the trigger's status until a level is read; or null.
 	static #level_problem = null;
 	static #view = null;
+	// What is drawn of the traces while they roll on (Roll.js), and how long the stretches of a dashed one are then, in CSS pixels: whole dashes.
+	static #roll = null;
+	static #stretch = 45;
 
 
 	/////////// APIs
@@ -109,6 +116,7 @@ class Scope {
 	static start(canvas) {
 		this.canvas = canvas;
 		this.context = canvas.getContext("2d");
+		this.#roll = new Roll(() => App.request_draw());
 		const style = getComputedStyle(document.documentElement);
 		this.colors = ["--ink", "--syntax_string", "--syntax_number", "--syntax_literal"].map((name) => style.getPropertyValue(name).trim());
 		for (const id of ["scope_plot", "scope_window", "scope_live", "scope_auto", "scope_cursors", "scope_trigger_button", "scope_export_button", "scope_trigger", "scope_export", "scope_level", "scope_level_label", "scope_level_mid", "scope_arm", "scope_trigger_status", "scope_cursor_a", "scope_cursor_b", "scope_times", "scope_legend", "scope_readout", "scope_measurements"]) this.#elements[id.replace("scope_", '')] = document.getElementById(id);
@@ -123,6 +131,12 @@ class Scope {
 		this.height = rect.height;
 		this.canvas.width = Math.max(1, Math.round(rect.width * this.ratio));
 		this.canvas.height = Math.max(1, Math.round(rect.height * this.ratio));
+		this.forget();
+	}
+
+	// What was drawn of the traces is no more what they are, or nobody sees it for now: the next picture is drawn from nothing.
+	static forget() {
+		this.#roll.forget();
 	}
 
 	// The probes changed, or the circuit started again: no samples, and the view follows the present again; its zoom, the cursors and the trigger's settings stay.
@@ -134,6 +148,7 @@ class Scope {
 		this.trigger.armed = 0;
 		this.#search = { key: '', to: -Infinity, last: null };
 		this.follow = true;
+		this.forget();
 	}
 
 	// The run goes on from a circuit time in another way (App.js): what came from there on goes.
@@ -147,6 +162,7 @@ class Scope {
 		trigger.armed = Math.min(trigger.armed, time);
 		this.#search = { key: '', to: -Infinity, last: null };
 		this.#measured.at = 0;
+		this.forget();
 	}
 
 	// One sample per probe at a circuit time: values is Map(probe id -> what it read, or null).
@@ -366,72 +382,95 @@ class Scope {
 	}
 
 	/*
+		The time across a plot: { pixel, ratio, column, origin, step }. Places are whole pixels, counted from time 0 on, and a view starts on one; so the points of a trace that rolls on stay in the columns that they fell into, and a picture is the one
+		before, moved by whole pixels. pixel: the time of one; ratio: how many make one of the scene's pixels; column: how many make a column, which is as wide as one of the scene's pixels, or nearly; origin: the place at the scene's left edge; step: from one of the
+		times below to the next.
+	*/
+	static #axis(view, plot, ratio) {
+		const span = view.end - view.start;
+		const pixel = span / Math.round((plot.right - plot.left) * ratio);
+		return { pixel: pixel, ratio: ratio, column: Math.max(1, Math.round(ratio)), origin: Math.ceil(view.start / pixel - 1e-6) - plot.left * ratio, step: Waveform.step(span / this.#times_across(plot)) };
+	}
+
+	// How many times fit below a plot.
+	static #times_across(plot) {
+		return Math.max(1, Math.min(8, Math.floor((plot.right - plot.left) / 90)));
+	}
+
+	// Where a time is across, in the scene's pixels.
+	static #x_of(axis, time) {
+		return (time / axis.pixel - axis.origin) / axis.ratio;
+	}
+
+	// Where the column is that a time falls into.
+	static #column_of(axis, time) {
+		return (Math.round(time / axis.pixel / axis.column) * axis.column - axis.origin) / axis.ratio;
+	}
+
+	// The time at a place across.
+	static #time_of(axis, x) {
+		return (x * axis.ratio + axis.origin) * axis.pixel;
+	}
+
+	// The place of a value from the top, in a range.
+	static #y_of(range, plot, value) {
+		return plot.bottom - (value - range.low) / (range.high - range.low) * (plot.bottom - plot.top);
+	}
+
+	// How many points are in view.
+	static #points_in(view) {
+		return Waveform.index_at(this.times, view.end + Number.EPSILON * Math.abs(view.end)) - Waveform.index_at(this.times, view.start);
+	}
+
+	/*
 		What the plot is made of, for the canvas and for SVG alike: { width, height, plot, items }, each item a line
 		{ kind: "line", points, color, width, dash, clip }, a text { kind: "text", x, y, text, color, align, baseline,
-		weight }, a box { kind: "box", x, y, width, height, color, alpha } or a dot { kind: "dot", x, y, color }. legend:
-		true for an export, which shows its traces' names on it and fills its background.
+		weight } or a dot { kind: "dot", x, y, color }. legend: true for an export, which shows its traces' names on it and
+		fills its background. On the screen many points are an item of their own, { kind: "roll" }: the grid and the traces,
+		of which only what is new gets drawn (#roll_on).
 	*/
 	static #scene(traces, view, ranges, width, height, legend) {
 		const style = getComputedStyle(document.documentElement);
 		const token = (name) => style.getPropertyValue(name).trim();
-		const line = token("--line");
-		const soft = token("--ink_soft");
 		const items = [];
 		// An export's legend takes a row for every three traces, above the plot (#legend_items).
 		const plot = this.#plot(width, height, legend ? 16 + 15 * Math.ceil(traces.length / 3) : null);
-		const scene = { width: width, height: height, plot: plot, items: items, font: token("--mono"), background: legend ? token("--surface") : null };
+		const scene = { width: width, height: height, plot: plot, axis: null, items: items, font: token("--mono"), grid: token("--line"), background: legend ? token("--surface") : null };
 		if (plot.right - plot.left < 40 || plot.bottom - plot.top < 20) return scene;
-		const span = view.end - view.start;
-		const x_of = (time) => plot.left + (time - view.start) / span * (plot.right - plot.left);
-		const picked = traces.find((trace) => trace.id === this.picked) || null;
+		const soft = token("--ink_soft");
+		const axis = this.#axis(view, plot, legend ? 1 : this.ratio);
+		scene.axis = axis;
+		if (!legend && this.#points_in(view) * 6 > plot.right - plot.left) items.push({ kind: "roll", traces: traces, ranges: ranges });
+		else this.#add_traces(scene, traces, ranges);
 
-		// The grid, with the picked trace's values at the left, in its colour.
+		// The picked trace's values at the left, in its colour.
+		const picked = traces.find((trace) => trace.id === this.picked) || null;
 		if (picked) {
 			const range = ranges.get(picked.id);
-			const y_of = (value) => plot.bottom - (value - range.low) / (range.high - range.low) * (plot.bottom - plot.top);
-			const count = Math.max(2, Math.floor((plot.bottom - plot.top) / 32));
+			const count = this.#values_up(plot);
 			const digits = this.#digits(range.low, range.high, count);
-			for (const value of Waveform.ticks(range.low, range.high, count)) {
-				const y = Math.round(y_of(value)) + 0.5;
-				items.push({ kind: "line", points: [[plot.left, y], [plot.right, y]], color: line, width: 1, dash: null, clip: false });
-				items.push({ kind: "text", x: plot.left - 6, y: y, text: Units.format(value, picked.unit, digits), color: picked.color, align: "right", baseline: "middle", weight: 400 });
-			}
+			for (const value of Waveform.ticks(range.low, range.high, count)) items.push({ kind: "text", x: plot.left - 6, y: Math.round(this.#y_of(range, plot, value)) + 0.5, text: Units.format(value, picked.unit, digits), color: picked.color, align: "right", baseline: "middle", weight: 400 });
 		}
 		// Times below, as many as fit, with digits enough to tell them apart when zoomed in.
-		const count = Math.max(1, Math.min(8, Math.floor((plot.right - plot.left) / 90)));
-		const digits = this.#digits(view.start, view.end, count);
-		for (const time of Waveform.ticks(view.start, view.end, count)) {
-			if (time < 0) continue;
-			const x = Math.round(x_of(time)) + 0.5;
-			items.push({ kind: "line", points: [[x, plot.top], [x, plot.bottom]], color: line, width: 1, dash: null, clip: false });
-			items.push({ kind: "text", x: x, y: plot.bottom + 5, text: Units.format(time, "second", digits), color: soft, align: "center", baseline: "top", weight: 400 });
-		}
-
-		// The traces, the picked one last, on top.
-		const order = traces.map((trace, index) => ({ trace: trace, index: index })).sort((a, b) => Number(a.trace.id === this.picked) - Number(b.trace.id === this.picked));
-		for (const { trace } of order) {
-			const range = ranges.get(trace.id);
-			const y_of = (value) => plot.bottom - (value - range.low) / (range.high - range.low) * (plot.bottom - plot.top);
-			for (const points of this.#trace_lines(this.trace(trace.id), view, plot, x_of, y_of)) items.push({ kind: "line", points: points, color: trace.color, width: 1.6, dash: trace.dash ? [5, 4] : null, clip: true });
-			for (const [x, y] of this.#trace_dots(this.trace(trace.id), view, plot, x_of, y_of)) items.push({ kind: "dot", x: x, y: y, color: trace.color });
-		}
+		const digits = this.#digits(view.start, view.end, this.#times_across(plot));
+		for (const time of Waveform.multiples(view.start, view.end, axis.step))
+			if (time >= 0) items.push({ kind: "text", x: this.#column_of(axis, time) + 0.5, y: plot.bottom + 5, text: Units.format(time, "second", digits), color: soft, align: "center", baseline: "top", weight: 400 });
 
 		// The moment that shows, where it is an earlier one.
 		if (this.shown !== null && this.shown >= view.start && this.shown <= view.end) {
-			const x = Math.round(x_of(this.shown)) + 0.5;
+			const x = this.#column_of(axis, this.shown) + 0.5;
 			items.push({ kind: "line", points: [[x, plot.top], [x, plot.bottom]], color: token("--ink"), width: 1.5, dash: null, clip: false });
 		}
 		// The trigger: its level across, in the picked trace's colour, and a mark where it triggered.
 		const trigger = this.trigger;
 		if (picked && trigger.mode !== "off" && trigger.level !== null) {
-			const range = ranges.get(picked.id);
-			const y = plot.bottom - (trigger.level - range.low) / (range.high - range.low) * (plot.bottom - plot.top);
+			const y = this.#y_of(ranges.get(picked.id), plot, trigger.level);
 			if (y >= plot.top && y <= plot.bottom) {
 				items.push({ kind: "line", points: [[plot.left, y], [plot.right, y]], color: picked.color, width: 1, dash: [2, 4], clip: false });
 				items.push({ kind: "text", x: plot.right - 2, y: y - 2, text: 'T', color: picked.color, align: "right", baseline: "bottom", weight: 700 });
 			}
 			if (view.at !== null) {
-				const x = x_of(view.at);
+				const x = this.#x_of(axis, view.at);
 				items.push({ kind: "line", points: [[x - 5, plot.top - 8], [x, plot.top - 1], [x + 5, plot.top - 8], [x - 5, plot.top - 8]], color: picked.color, width: 1.5, dash: null, clip: false });
 			}
 		}
@@ -446,17 +485,66 @@ class Scope {
 		return scene;
 	}
 
+	// How many lines of the grid, or a few less, a plot has from its bottom to its top.
+	static #values_up(plot) {
+		return Math.max(2, Math.floor((plot.bottom - plot.top) / 32));
+	}
+
 	/*
-		A trace as lines: per pixel column, the lowest and highest point in it, joined in time order (so a fast edge
-		between two drawn columns is never hidden), broken where it reads nothing. From the point before the view to the
-		point after it, so the lines reach its edges, where the canvas clips them.
+		What moves on with the time, from the left to the right of the scene's plot: the grid, and over it the traces, the picked one last, on top.
+		A dashed trace of a plot that rolls on is drawn in stretches, each of them from a place of its own, so that its dashes stay where they are on it.
 	*/
-	static #trace_lines(trace, view, plot, x_of, y_of) {
+	static #add_traces(scene, traces, ranges, rolls = false) {
+		const { plot, axis, items, grid } = scene;
+		const { left, right, top, bottom } = plot;
+		const order = [];
+		let picked = null;
+		for (const trace of traces)
+			if (trace.id === this.picked) picked = trace;
+			else order.push(trace);
+		if (picked) {
+			order.push(picked);
+			const range = ranges.get(picked.id);
+			for (const value of Waveform.ticks(range.low, range.high, this.#values_up(plot))) {
+				const y = Math.round(this.#y_of(range, plot, value)) + 0.5;
+				items.push({ kind: "line", points: [[left, y], [right, y]], color: grid, width: 1, dash: null, clip: false });
+			}
+		}
+		// The first column has the times that round to it, and a piece of a plot that rolls on also the lines that reach into it from beside it.
+		const [before, beyond] = rolls ? [2, 1] : [0.5, 0];
+		for (const time of Waveform.multiples(this.#time_of(axis, left - before), this.#time_of(axis, right + beyond), axis.step)) {
+			if (time < 0) continue;
+			const x = this.#column_of(axis, time) + 0.5;
+			items.push({ kind: "line", points: [[x, top], [x, bottom]], color: grid, width: 1, dash: null, clip: false });
+		}
+		for (const trace of order) {
+			const range = ranges.get(trace.id);
+			const samples = this.trace(trace.id);
+			const y_of = (value) => this.#y_of(range, plot, value);
+			const stretches = [];
+			if (trace.dash && rolls) {
+				const before = axis.origin / axis.ratio;
+				for (let x = Math.floor((left - 2 + before) / this.#stretch) * this.#stretch - before; x < right + 2; x += this.#stretch) stretches.push([x, x + this.#stretch]);
+			}
+			else stretches.push([left - 2, right + 2]);
+			for (const [from, to] of stretches)
+				for (const points of this.#trace_lines(samples, axis, from, to, y_of)) items.push({ kind: "line", points: points, color: trace.color, width: 1.6, dash: trace.dash ? [5, 4] : null, clip: true });
+			if (rolls) continue;
+			for (const [x, y] of this.#trace_dots(samples, axis, plot, y_of)) items.push({ kind: "dot", x: x, y: y, color: trace.color });
+		}
+	}
+
+	/*
+		A trace as lines from one place across to another: per pixel column, the lowest and highest point in it, joined in time
+		order (so a fast edge between two drawn columns is never hidden), broken where it reads nothing.
+	*/
+	static #trace_lines(trace, axis, left, right, y_of) {
 		const { times, values } = trace;
 		const lines = [];
 		if (!values.length) return lines;
-		const first = Math.max(0, Waveform.index_at(times, view.start) - 1);
-		const last = Math.min(values.length - 1, Waveform.index_at(times, view.end));
+		// From the point before the first column to the one after the last, so the lines reach both ends.
+		const first = Math.max(0, Waveform.index_at(times, this.#time_of(axis, left - 2)) - 1);
+		const last = Math.min(values.length - 1, Waveform.index_at(times, this.#time_of(axis, right + 2)));
 		let points = [];
 		let column = null;
 		let column_low = 0;
@@ -475,15 +563,19 @@ class Scope {
 			if (points[points.length - 1][1] !== y_of(exit)) points.push([column, y_of(exit)]);
 			column = null;
 		};
+		const end = () => {
+			flush();
+			const line = this.#between(points, left, right);
+			if (line.length > 1) lines.push(line);
+			points = [];
+		};
 		for (let index = first; index <= last; index++) {
 			const value = values[index];
 			if (value === null) {
-				flush();
-				if (points.length > 1) lines.push(points);
-				points = [];
+				end();
 				continue;
 			}
-			const x = Math.round(Math.max(plot.left - 2, Math.min(plot.right + 2, x_of(times[index]))));
+			const x = this.#column_of(axis, times[index]);
 			if (x !== column) {
 				flush();
 				column = x;
@@ -497,25 +589,62 @@ class Scope {
 			column_high = Math.max(column_high, value);
 			exit = value;
 		}
-		flush();
-		if (points.length > 1) lines.push(points);
+		end();
 		return lines;
 	}
 
+	// The part of a line from one place across to another, cut where it crosses them.
+	static #between(points, left, right) {
+		const crossing = ([x, y], [next_x, next_y], at) => [at, y + (next_y - y) * (at - x) / (next_x - x)];
+		let first = 0;
+		while (first < points.length && points[first][0] < left) first++;
+		let last = points.length - 1;
+		while (last >= 0 && points[last][0] > right) last--;
+		const part = points.slice(first, last + 1);
+		if (first > 0 && first < points.length) part.unshift(crossing(points[first - 1], points[first], left));
+		if (last >= 0 && last < points.length - 1) part.push(crossing(points[last], points[last + 1], right));
+		return part;
+	}
+
 	// The accepted points themselves, once the view is zoomed in far enough that they are 6 pixels apart or more on average.
-	static #trace_dots(trace, view, plot, x_of, y_of) {
+	static #trace_dots(trace, axis, plot, y_of) {
 		const { times, values } = trace;
-		const first = Waveform.index_at(times, view.start);
-		const last = Math.min(values.length, Waveform.index_at(times, view.end + Number.EPSILON * Math.abs(view.end)));
+		const end = this.#time_of(axis, plot.right);
+		const first = Waveform.index_at(times, this.#time_of(axis, plot.left));
+		const last = Math.min(values.length, Waveform.index_at(times, end + Number.EPSILON * Math.abs(end)));
 		if (last - first < 1 || (last - first) * 6 > plot.right - plot.left) return [];
 		const dots = [];
 		for (let index = first; index < last; index++) {
 			const value = values[index];
 			if (value === null) continue;
 			const y = y_of(value);
-			if (y >= plot.top - 1 && y <= plot.bottom + 1) dots.push([x_of(times[index]), y]);
+			if (y >= plot.top - 1 && y <= plot.bottom + 1) dots.push([this.#x_of(axis, times[index]), y]);
 		}
 		return dots;
+	}
+
+	/*
+		The grid and the traces on the screen while there are many points: those that were drawn stay, and the newest are added (Roll.js). Its context is set to CSS pixels.
+	*/
+	static #roll_on(context, scene, { traces, ranges }) {
+		const { ratio } = this;
+		const { plot, axis, font, grid } = scene;
+		// A pixel more at the top and two at the bottom, as a line of the grid is as wide as one and the lowest lies under the plot's edge.
+		const top = Math.floor((plot.top - 1) * ratio);
+		const left = Math.round(plot.left * ratio);
+		const box = { left: left, top: top, width: Math.round((plot.right - plot.left) * ratio), height: Math.ceil((plot.bottom + 2) * ratio) - top };
+		const key = [axis.pixel, ratio, plot.top, plot.bottom, grid, this.picked];
+		for (const { id, color, dash } of traces) key.push(id, color, dash, ranges.get(id).low, ranges.get(id).high);
+		// The column of the last point may get more of them, and a line is as wide as 1.6 pixels.
+		const settled = Math.floor((this.#column_of(axis, this.now) - 2) * ratio + axis.origin);
+		context.setTransform(1, 0, 0, 1, 0, 0);
+		this.#roll.draw(context, box, { key: key.join(), start: Math.round(axis.origin + plot.left * ratio), settled: settled, column: axis.column }, (ring, lap, from, to) => {
+			ring.setTransform(ratio, 0, 0, ratio, 0, -top);
+			const piece = { plot: { left: (from - lap) / ratio, right: (to - lap) / ratio, top: plot.top, bottom: plot.bottom }, axis: Object.assign({}, axis, { origin: lap }), items: [], font: font, grid: grid, background: null };
+			this.#add_traces(piece, traces, ranges, true);
+			this.#paint(ring, piece);
+		});
+		context.setTransform(ratio, 0, 0, ratio, 0, 0);
 	}
 
 	// The significant digits an axis's labels need, from low to high in about count steps, to tell each from the next: at least 3, at most 12.
@@ -576,6 +705,7 @@ class Scope {
 				context.arc(item.x, item.y, 2.2, 0, 2 * Math.PI);
 				context.fill();
 			}
+			else this.#roll_on(context, scene, item);
 		}
 	}
 
@@ -682,7 +812,7 @@ class Scope {
 		const elements = this.#elements;
 		const on = this.cursors !== null;
 		for (const [element, key] of [[elements.cursor_a, 'a'], [elements.cursor_b, 'b']]) {
-			element.hidden = !on;
+			LiveText.set_property(element, "hidden", !on);
 			if (!on) continue;
 			const plot = this.#plot(this.width, this.height);
 			const x = plot.left + this.cursors[key] * (plot.right - plot.left);
@@ -693,11 +823,11 @@ class Scope {
 			const place = String(Math.round(this.cursors[key] * 1000) / 10);
 			// While the view rolls, its time changes with every frame: the handle that has the focus tells it only as it is moved, or a screen reader would never stop.
 			const rolls = this.follow && document.activeElement === element && element.getAttribute("aria-valuenow") === place;
-			if (!rolls && element.getAttribute("aria-valuetext") !== text) element.setAttribute("aria-valuetext", text);
+			if (!rolls && LiveText.due && element.getAttribute("aria-valuetext") !== text) element.setAttribute("aria-valuetext", text);
 			if (element.getAttribute("aria-valuenow") !== place) element.setAttribute("aria-valuenow", place);
 		}
 		const readout = elements.readout;
-		readout.hidden = !on;
+		LiveText.set_property(readout, "hidden", !on);
 		if (!on) return;
 		const a = view.start + this.cursors.a * (view.end - view.start);
 		const b = view.start + this.cursors.b * (view.end - view.start);
@@ -831,7 +961,7 @@ class Scope {
 			const text = trigger.level === null || !picked ? '' : Units.format(trigger.level, picked.unit, 4);
 			if (elements.level.value !== text) elements.level.value = text;
 		}
-		elements.arm.hidden = trigger.mode !== "single";
+		LiveText.set_property(elements.arm, "hidden", trigger.mode !== "single");
 		const words = { held: "Captured: held until armed again.", armed: "Armed: waiting for a crossing.", triggered: "Triggered.", free: "No crossing lately: the view rolls.", waiting: "Waiting for a crossing: the view rolls.", rolling: '' };
 		let status = trigger.mode === "off" ? '' : !picked ? "No trace to trigger on." : this.follow ? words[view.state] || '' : "Held: Live lets the trigger move the view again.";
 		if (trigger.mode === "single" && trigger.held !== null && this.follow) status = "Captured at " + Units.format(trigger.held, "second", 4) + ": held until armed again.";

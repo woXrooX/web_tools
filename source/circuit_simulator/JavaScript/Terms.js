@@ -139,7 +139,11 @@ class Terms {
 
 	// The same, with what rounding takes from them kept in lost, at the same places.
 	add_whole(sums, lost, from, to) {
-		for (let at = from; at < to; at++) Terms.add_to(sums, lost, this.#slots[at], this.#signs[at] * this.values[this.#places[at]]);
+		const values = this.values;
+		const slots = this.#slots;
+		const places = this.#places;
+		const signs = this.#signs;
+		for (let at = from; at < to; at++) Terms.add_to(sums, lost, slots[at], signs[at] * values[places[at]]);
 	}
 
 	// The equations and the unknowns of one device's additions, -1 for a right-hand side.

@@ -9,13 +9,21 @@
 	measured. CSV read back equals the data, bit for bit. Probes: what each kind reads, as the parts' panels read it,
 	the same sum on the page and in the worker; a voltage probe anywhere along a wire; files of version 4 and what the
 	loader leaves out; names; copy and paste, moves and turns; the panel. The trigger's crossings.
-	The plot and its gestures are a browser's to check (MANUAL TESTS).
+	The traces that roll on (Roll.js): what stays drawn with what is added is the picture that is drawn at once, in every
+	column of pixels (canvas.js, Strips), and little is added. Where a trace leaves the plot its line keeps its slope.
+	How the plot looks and its gestures are a browser's to check (MANUAL TESTS).
 	Each test returns checks in the validation tests' shape, { label, value, limit, unit, passed }.
 */
+const path = require("node:path");
+const loader = require(path.join(__dirname, "load.js"));
+const { Strips } = require(path.join(__dirname, "canvas.js"));
 
 // The tests, given lookup (load.js) after the engine and circuit files are loaded.
 function tests(lookup) {
+	loader.load_drawing();
 	const waveform = lookup("Waveform");
+	const scope = lookup("Scope");
+	const roll_class = lookup("Roll");
 	const circuit = lookup("Circuit");
 	const parts = lookup("Parts");
 	const engine_class = lookup("Engine");
@@ -101,6 +109,56 @@ function tests(lookup) {
 		const traces = new Map(board.probes.map((probe, index) => [probe.id, { times: times, values: columns[index] }]));
 		return { traces: traces, last: last, times: times, columns: columns };
 	};
+	/*
+		Runs work with a page for the scope, whose canvases are strips (canvas.js): { screen, made }, the scope's own and the list of those that it asked for. Of the other elements each takes everything and has nothing.
+	*/
+	const with_page = (ratio, work) => {
+		const nothing = () => {
+			const kept = new Map([["firstChild", null], ["lastChild", null]]);
+			return new Proxy(() => {}, {
+				get: (target, name) => {
+					if (name === Symbol.iterator) return [][Symbol.iterator].bind([]);
+					if (!kept.has(name)) kept.set(name, nothing());
+					return kept.get(name);
+				},
+				set: (target, name, value) => Boolean(kept.set(name, value)),
+				apply: () => nothing()
+			});
+		};
+		const screen = Strips.element();
+		screen.getBoundingClientRect = () => ({ width: 640, height: 260 });
+		const made = [];
+		const page = {
+			window: { devicePixelRatio: ratio },
+			App: nothing(),
+			RewindView: nothing(),
+			Node: { TEXT_NODE: 3 },
+			getComputedStyle: () => ({ getPropertyValue: (name) => name === "--mono" ? "mono" : name === "--line" ? "#333333" : "#eeeeee" }),
+			document: {
+				documentElement: null,
+				addEventListener: () => {},
+				getElementById: nothing,
+				createElement: (name) => {
+					if (name !== "canvas") return nothing();
+					made.push(Strips.element());
+					return made[made.length - 1];
+				}
+			}
+		};
+		Object.assign(globalThis, page);
+		try {
+			scope.start(screen);
+			scope.clear();
+			return work({ screen: screen, made: made });
+		}
+		finally {
+			scope.clear();
+			Object.assign(scope, { follow: true, span: null, shown: null, autoscale: true, ranges: new Map(), picked: null, cursors: null, window: 5e-3 });
+			Object.assign(scope.trigger, { mode: "off", level: null, unit: null });
+			for (const name in page) delete globalThis[name];
+		}
+	};
+
 	// What Parts.reading asks of a snapshot, as App.js answers it: an element's voltage, current and power, by its id.
 	const results = (compiled, measurements) => ({
 		measure: (id) => {
@@ -462,6 +520,175 @@ function tests(lookup) {
 				checks.push(compare("Searched in two stretches", cut, rising));
 				return checks;
 			}
+		},
+		{
+			id: "scope_roll",
+			group: "Scope",
+			title: "A plot that rolls on, whatever is drawn on it",
+			about: "A ring of pixels (Roll.js) under 2,000 views one after the other, most of them some pixels further than the one before and some with a jump ahead or back, another key, another size, or after the ring was given back or lost. Each place has a line at a height of its own, which still changes where samples may come. The screen has in each column what belongs to its place now, and only what is new was drawn: as many columns as came in, with those that were not settled.",
+			run: () => with_page(1, () => {
+				let state = 20270101;
+				// Marsaglia's xorshift32.
+				const random = () => {
+					state ^= state << 13;
+					state ^= state >>> 17;
+					state ^= state << 5;
+					return (state >>> 0) / 4294967296;
+				};
+				const whole = (from, to) => from + Math.floor(random() * (to - from + 1));
+				let lost = 0;
+				let ring = null;
+				const roll = new roll_class(() => lost++);
+				let [width, height, start, key, seed] = [300, 90, 5000, 'a', 0];
+				let [wrong, rolled, drawn, expected, losses] = [0, 0, 0, 0, 0];
+				// The height of the line at a place, in the picture of a key; beyond the settled ones it is another one each time.
+				const at = (place, settled, turn) => (place * 7919 + key.charCodeAt(0) * 31) % 83 + (place >= settled ? turn % 5 : 0);
+				let settled = 0;
+				for (let turn = 0; turn < 2000; turn++) {
+					const before = { end: start + width, settled: settled };
+					const way = random();
+					let fresh = turn === 0;
+					if (way < 0.9) start += whole(0, 12);
+					else {
+						fresh = true;
+						if (way < 0.92) start += whole(width + 1, 900);
+						else if (way < 0.94) start -= whole(30, 900);
+						else if (way < 0.96) key = String.fromCharCode(97 + (seed = (seed + 1) % 26));
+						else if (way < 0.97) width = width === 300 ? 211 : 300;
+						else if (way < 0.98) height = height === 90 ? 70 : 90;
+						else if (way < 0.99) roll.forget();
+						else {
+							losses++;
+							ring.canvas.lose();
+						}
+					}
+					const column = width === 300 ? 1 : 2;
+					// No place is open again once it is settled: the time of the last sample only grows.
+					settled = Math.max(settled, start + width - whole(0, 6));
+					const screen = Strips.element(400, 120).getContext();
+					let count = 0;
+					roll.draw(screen, { left: 20, top: 10, width: width, height: height }, { key: key, start: start, settled: settled, column: column }, (context, lap, from, to) => {
+						ring = context;
+						count += to - from;
+						// Further than asked for, as lines are wide.
+						for (let place = from - 3; place < to + 3; place++) {
+							context.beginPath();
+							context.moveTo(place - lap, at(place, settled, turn));
+							context.lineTo(place - lap + 1, at(place, settled, turn));
+							context.stroke();
+						}
+					});
+					for (let index = 0; index < 400; index++) {
+						const lines = screen.columns[index];
+						const inside = index >= 20 && index < 20 + width;
+						if (lines.length !== (inside ? 1 : 0) || (inside && Math.abs(lines[0].from - 10 - at(start + index - 20, settled, turn)) > 1e-9)) wrong++;
+					}
+					if (fresh) continue;
+					rolled++;
+					drawn += count;
+					expected += start + width - Math.min(before.settled, before.end);
+				}
+				return [same("Columns with another line", wrong, 0), check("Views that rolled on", rolled > 1500, rolled, "above 1500"), same("Columns drawn for them, the new ones and those that were not settled", drawn, expected), check("Times that it was told of a loss", losses > 0 && lost === losses, lost, losses)];
+			})
+		},
+		{
+			id: "scope_rolls",
+			group: "Scope",
+			title: "The live scope, its curves rolling on",
+			about: "Four traces of 12,000 samples that come at uneven times: a sine, a pulse with steep edges, a dashed triangle and one that reads nothing for a while. 300 pictures of them while the view follows, with the scale that autoscale gives them, with cursors, zoomed in, held still, and with the trigger on; on screens with 1, 1.5 and 2 pixels for one of the page. In each column of pixels every line is at the height, and every dash as far along, as in the same picture drawn from nothing. While the view follows, no more than a few columns are drawn for each.",
+			run: () => {
+				const checks = [];
+				const traces = [{ id: 'A', label: 'A', unit: "volt", color: "#ffffff", dash: false }, { id: 'B', label: 'B', unit: "volt", color: "#e2a04a", dash: false }, { id: 'C', label: 'C', unit: "ampere", color: "#7a9f8d", dash: true }, { id: 'D', label: 'D', unit: "watt", color: "#8899ff", dash: false }];
+				const shape = { low: 0, high: 5, rise: 1e-6, fall: 1e-6, width: 300e-6, period: 1e-3 };
+				const value = {
+					A: (time) => (1 + Math.max(0, 60 * (time - 12e-3))) * Math.sin(2 * Math.PI * 700 * time),
+					B: (time) => time % shape.period < shape.width ? shape.high : shape.low,
+					C: (time) => Math.abs(time * 900 % 2 - 1) * 1e-3,
+					D: (time) => time > 11e-3 && time < 14e-3 ? null : Math.cos(2 * Math.PI * 900 * time)
+				};
+				// What is done before some pictures: [from which on, work].
+				const turns = new Map([
+					[90, () => scope.cursors = { a: 0.2, b: 0.7 }], [110, () => scope.cursors = null], [120, () => scope.picked = 'C'],
+					[140, () => scope.span = 3e-3], [165, () => scope.span = null], [180, () => Object.assign(scope, { end: scope.now, follow: false })], [190, () => scope.follow = true],
+					[200, () => Object.assign(scope.trigger, { mode: "auto", level: 2.5e-4, unit: "ampere" })], [230, () => scope.trigger.mode = "off"], [250, () => scope.cut(scope.now - 1e-3)]
+				]);
+				for (const ratio of [1, 1.5, 2]) {
+					// The pictures of a run, each from what the one before left or from nothing.
+					const run = (anew) => with_page(ratio, ({ screen, made }) => {
+						const pictures = [];
+						let drawn = 0;
+						let time = 0;
+						let step = 1;
+						scope.window = 5e-3;
+						for (let picture = 0; picture < 300; picture++) {
+							if (turns.has(picture)) turns.get(picture)();
+							time = Math.min(time, scope.now);
+							for (let count = 0; count < 40; count++) {
+								step = step * 16807 % 2147483647;
+								time += 1.2e-6 + 3e-6 * (step / 2147483647);
+								const values = new Map();
+								for (const { id } of traces) values.set(id, value[id](time));
+								scope.sample(time, values);
+							}
+							if (anew) scope.forget();
+							const [ring] = made;
+							const before = ring.getContext().wiped;
+							scope.draw(traces);
+							// From where the traces had run across the whole plot, with one scale, until something was changed by hand.
+							if (picture >= 62 && picture < 90) drawn = Math.max(drawn, ring.getContext().wiped - before);
+							const columns = [];
+							for (const lines of screen.getContext().columns) columns.push(lines.slice());
+							pictures.push(columns);
+							screen.getContext().empty();
+						}
+						return { pictures: pictures, drawn: drawn };
+					});
+					const [rolled, whole] = [run(false), run(true)];
+					const wrong = [];
+					for (const [index, picture] of rolled.pictures.entries()) {
+						const count = Strips.apart(picture, whole.pictures[index]);
+						if (count) wrong.push("picture " + index + ": " + count + " columns");
+					}
+					let lines = 0;
+					for (const column of rolled.pictures[80]) lines += column.length;
+					const name = ratio + " pixels for one";
+					checks.push(same(name + ", what differs", wrong.slice(0, 4).join("; ") || "nothing", "nothing"), check(name + ", lines through the columns of one", lines > 2000, lines, "above 2000"), check(name + ", columns drawn for a picture at most", rolled.drawn > 0 && rolled.drawn < whole.drawn / 10, rolled.drawn, "less than a tenth of " + whole.drawn));
+				}
+				return checks;
+			}
+		},
+		{
+			id: "scope_edges",
+			group: "Scope",
+			title: "A curve where it leaves the plot",
+			about: "A ramp with a point every 100 µs and the view zoomed to 130 µs of it, so that one or two points are in sight. In the file of the plot the curve is the one straight line of the ramp: it goes from edge to edge, and at both ends it has the slope that it has between the points.",
+			run: () => with_page(1, () => {
+				const checks = [];
+				for (let index = 0; index <= 60; index++) scope.sample(index * 1e-4, new Map([['A', index * 0.1]]));
+				const traces = [{ id: 'A', label: 'A', unit: "volt", color: "#ffffff", dash: false }];
+				for (const end of [3.05e-3, 3.11e-3, 3.17e-3]) {
+					Object.assign(scope, { follow: false, span: 1.3e-4, end: end, autoscale: false, ranges: new Map([['A', { low: 0, high: 10 }]]) });
+					scope.draw(traces);
+					const file = scope.svg(traces);
+					const [, left, width, height] = /<clipPath id="plot"><rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)" height="([\d.]+)"/.exec(file);
+					const points = [];
+					for (const pair of /<polyline points="([^"]*)"[^>]*clip-path/.exec(file)[1].split(' ')) {
+						const [x, y] = pair.split(',');
+						points.push([Number(x), Number(y)]);
+					}
+					const [before, beyond] = [points[0][0] - Number(left), points[points.length - 1][0] - Number(left) - Number(width)];
+					checks.push(check("From edge to edge at " + (end * 1e3).toFixed(2) + " ms", before <= 0 && beyond >= 0, before.toFixed(2) + " to " + beyond.toFixed(2), "0 or less, 0 or more"));
+					// 10 V from the bottom to the top of the plot, and a volt in a millisecond.
+					const slope = -Number(height) / 10 * 1.3e-4 * 1e3 / Number(width);
+					let worst = 0;
+					for (let index = 1; index < points.length; index++) {
+						const [from, to] = [points[index - 1], points[index]];
+						if (to[0] !== from[0]) worst = Math.max(worst, Math.abs((to[1] - from[1]) / (to[0] - from[0]) / slope - 1));
+					}
+					checks.push({ label: "The slope of its pieces, relative error", value: worst, limit: 0.05, unit: "none", passed: worst <= 0.05 });
+				}
+				return checks;
+			})
 		}
 	];
 }

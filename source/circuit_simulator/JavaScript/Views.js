@@ -121,8 +121,12 @@ class Views {
 			this.#viewport.dataset.shown = shown;
 			this.#split();
 			for (const view of this.names) {
-				if (this.shows(view)) this.#bring_back(view);
-				else if (view === "schematic") Editor.out_of_sight();
+				if (this.shows(view)) {
+					this.#bring_back(view);
+					continue;
+				}
+				this.camera(view).context.forget();
+				if (view === "schematic") Editor.out_of_sight();
 				else Builder.out_of_sight();
 			}
 		}

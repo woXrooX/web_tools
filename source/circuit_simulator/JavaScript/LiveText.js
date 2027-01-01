@@ -53,4 +53,9 @@ class LiveText {
 		}
 		else if (node.data !== text) node.data = text;
 	}
+
+	// Sets a property of an element, as hidden or disabled, where it has another value. A browser works out the page's looks and its layout anew for each one that is set, also to what it is.
+	static set_property(element, name, value) {
+		if (element[name] !== value) element[name] = value;
+	}
 }

@@ -210,10 +210,14 @@ class Waveform {
 	static ticks(low, high, count) {
 		const span = high - low;
 		if (!(span > 0) || !Number.isFinite(span)) return [];
-		const step = this.step(span / count);
-		const ticks = [];
-		for (let value = Math.ceil(low / step) * step; value <= high + step * 1e-9; value += step) ticks.push(Math.abs(value) < step * 1e-9 ? 0 : value);
-		return ticks;
+		return this.multiples(low, high, this.step(span / count));
+	}
+
+	// The multiples of step from low to high.
+	static multiples(low, high, step) {
+		const result = [];
+		for (let index = Math.ceil(low / step); index * step <= high + step * 1e-9; index++) result.push(index * step || 0);
+		return result;
 	}
 
 	// The round step at or above rough: 1, 2 or 5 times a power of ten.

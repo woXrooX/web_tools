@@ -220,6 +220,7 @@ class Board extends Camera {
 			this.paint_background(context);
 			this.#draw_plane(context, scene, 1);
 			// What keeps its size on the screen lies over all planes: labels, probes, selection boxes, the marquee.
+			this.onto(context, "over");
 			this.#left_out = new Map();
 			this.#taken = [];
 			this.#draw_marks(context, scene, null);
@@ -449,14 +450,6 @@ class Board extends Camera {
 		return this.view.zoom > this.#plain_zoom ? Math.pow(this.#plain_zoom / this.view.zoom, this.#slower) : 1;
 	}
 
-	// What of the plane the canvas shows, in grid units, with some room for what reaches past its part's box, and pixels more; all of it for a picture whose size is still to be found (Pictures.make).
-	static #seen(pixels = 0) {
-		if (!this.width || !this.height) return { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
-		const { left, top, right, bottom } = this.visible({ left: 0, top: 0, right: 0, bottom: 0 });
-		const more = 3 + pixels / (this.grid * this.view.zoom);
-		return { left: left - more, top: top - more, right: right + more, bottom: bottom + more };
-	}
-
 	// Whether any of a box can be seen, both in grid units.
 	static #in_view(box, seen) {
 		return box.right >= seen.left && box.left <= seen.right && box.bottom >= seen.top && box.top <= seen.bottom;
@@ -491,7 +484,7 @@ class Board extends Camera {
 	*/
 	static #draw_plane(context, scene, alpha) {
 		const { document: circuit, compiled, live, net = null, preview = {}, far = false } = scene;
-		const seen = this.#seen();
+		const seen = this.seen();
 		this.use_world(context);
 		context.globalAlpha = alpha;
 		if (!far) this.#draw_notes(context, circuit, scene);
@@ -500,14 +493,24 @@ class Board extends Camera {
 		// Junctions where three or more connections meet, and open terminals (these only once compiled).
 		if (scene.junctions && !far) this.#draw_junctions(context, scene.junctions, scene.idle ? this.colors.ink_faint : this.colors.ink_soft, Boolean(scene.kept));
 		this.#draw_parts(context, scene, seen, far, alpha);
-		// Current dots, from the computed currents.
-		if (live && scene.settings.dots && !far) this.#draw_dots(context, circuit, compiled, live, scene, seen);
 		// A signal's trail goes under what is inside the parts, which has its own, and through a part over that.
 		if (scene.trail) this.#draw_trail(context, scene.trail.lines, false);
 		for (const inside of scene.insides || []) this.#draw_inside(context, inside, scene, alpha);
 		if (scene.trail) this.#draw_trail(context, scene.trail.lines, true);
+		// Current dots, from the computed currents. What is inside a part hides those that are there, as a wire can go through its box.
+		if (live && scene.settings.dots && !far) {
+			const covered = [];
+			for (const { place } of scene.insides || []) {
+				const { scale, area } = place;
+				if (this.#sight_of(place) > 0.5) covered.push({ left: place.x + scale * area.left, top: place.y + scale * area.top, right: place.x + scale * area.right, bottom: place.y + scale * area.bottom });
+			}
+			this.onto(context, "dots");
+			context.globalAlpha = alpha;
+			this.#draw_dots(context, circuit, compiled, live, scene, seen, covered);
+		}
 
 		// What is being drawn.
+		this.onto(context, "over");
 		if (preview.wire) {
 			context.strokeStyle = this.colors.ink;
 			context.lineWidth = this.#stroke * this.#finer();
@@ -518,6 +521,7 @@ class Board extends Camera {
 			context.setLineDash([]);
 		}
 		if (preview.ghost) this.#draw_part(context, preview.ghost, null, this.colors.ink, 0.55 * alpha, this.#border(preview.ghost, scene));
+		this.onto(context, "under");
 		context.globalAlpha = 1;
 	}
 
@@ -569,6 +573,7 @@ class Board extends Camera {
 				paths.get(look).wires.push(wire);
 				continue;
 			}
+			this.piece(context);
 			context.strokeStyle = selected || scene.hover === wire.id || (net && net.wires.has(wire.id)) ? this.colors.ink : color;
 			context.lineWidth = this.#stroke * finer * weight;
 			const dash = [];
@@ -579,6 +584,7 @@ class Board extends Camera {
 			context.stroke();
 			context.setLineDash([]);
 		}
+		this.piece(context);
 		for (const { color, weight, wires } of paths.values()) {
 			context.strokeStyle = color;
 			context.lineWidth = this.#stroke * weight;
@@ -596,9 +602,11 @@ class Board extends Camera {
 			const { color, mark } = this.#look_of(part, scene);
 			if ((far && !mark && !(scene.trail && scene.trail.parts.has(part.id))) || !this.#in_view(Parts.bounds(part), seen)) continue;
 			const reading = live ? live.readings.get(part.id) || null : null;
+			this.piece(context);
 			this.#draw_part(context, part, reading, color, alpha, this.#border(part, scene));
 			if (compiled && compiled.logic) this.#draw_bridges(context, part, compiled, color);
 		}
+		this.piece(context);
 	}
 
 	// How a part of a sheet is drawn: { color, mark, faint, touched, selected }. color: its symbol's; mark: the token of the color that says what is wrong with it, or null; faint: whether it is not simulated, and no mark says so; touched: whether it is selected or under the pointer, which its color tells before anything else.
@@ -750,8 +758,13 @@ class Board extends Camera {
 			context.setLineDash([]);
 			// They move as those on the pin's lead do, a square of this sheet for one of that.
 			if (!reading || !reading.terminals || !settings.dots || scene.far || reading.terminals[terminal] === null) continue;
+			this.onto(context, "dots");
+			context.save();
 			context.fillStyle = this.colors.ink;
+			this.dotted(context, this.colors.ink, this.#dot * finer);
 			this.#dots_of(context, outside, points, 'p' + part.id + '/' + terminal, reading.terminals[terminal], 0);
+			context.restore();
+			this.onto(context, "under");
 		}
 		context.globalAlpha = 1;
 	}
@@ -786,15 +799,19 @@ class Board extends Camera {
 	static #draw_marks(context, scene, room) {
 		const { document: circuit, compiled, live, net = null, preview = {} } = scene;
 		const damaged = scene.damaged || new Map();
-		const seen = this.#seen();
+		const seen = this.seen();
 		// A caption can be far wider than its part, which is then out of sight before it is.
-		const wide = this.#seen(this.#widest_caption);
+		const wide = this.seen(this.#widest_caption);
 		const left_out = this.#leave_out(circuit, scene, room, wide);
 		this.use_screen(context);
 		// The connections only the breadboard has.
 		for (const line of scene.missing || []) this.dashed(context, this.at(line.from), this.at(line.to), net && net.dashed === line.net ? this.colors.ink : this.colors.ink_soft, 1.2);
-		for (const part of circuit.parts)
-			if (this.#in_view(Parts.bounds(part), wide)) this.#draw_caption(context, part, left_out, scene);
+		for (const part of circuit.parts) {
+			if (!this.#in_view(Parts.bounds(part), wide)) continue;
+			this.piece(context);
+			this.#draw_caption(context, part, left_out, scene);
+		}
+		this.piece(context);
 		// The part being placed shows the name and value it will get.
 		if (preview.ghost) this.#draw_caption(context, preview.ghost, new Map());
 		if (compiled && live && scene.settings.voltages) this.#draw_voltages(context, circuit, compiled, live, room, seen);
@@ -1086,13 +1103,16 @@ class Board extends Camera {
 	/*
 		Dots one grid square apart, moving the way of the conventional current (Dots.js). A segment whose current is not determined
 		shows no dots. Where the device asks for less motion (the scene's arrows) arrowheads that stand still take their place (Arrows.js).
+		covered: the boxes that something lies over, in grid units.
 	*/
-	static #draw_dots(context, circuit, compiled, live, scene, seen) {
+	static #draw_dots(context, circuit, compiled, live, scene, seen, covered) {
+		context.save();
 		context.fillStyle = this.colors.ink;
+		this.dotted(context, this.colors.ink, this.#dot * this.#finer());
 		for (let index = 0; index < compiled.segments.length; index++) {
 			const { from, to } = compiled.segments[index];
 			const flow = live.flows.get(index);
-			if (flow && flow.determined && this.#path_in_view([from, to], seen)) this.#dots_of(context, scene, [from, to], 's' + index, flow.current, 0);
+			if (flow && flow.determined && this.#path_in_view([from, to], seen)) this.#dots_of(context, scene, [from, to], 's' + index, flow.current, 0, covered);
 		}
 		// Through a part: on its two leads, with the phase carried across its body, so the flow reads as one.
 		for (const part of circuit.parts) {
@@ -1104,26 +1124,26 @@ class Board extends Camera {
 				for (const lead of definition.leads(part)) {
 					const path = [];
 					for (const [x, y] of lead.points) path.push(Parts.place(part, x, y));
-					this.#dots_of(context, scene, path, 'p' + part.id + '/' + lead.terminal, reading.terminals[lead.terminal], 0);
+					this.#dots_of(context, scene, path, 'p' + part.id + '/' + lead.terminal, reading.terminals[lead.terminal], 0, covered);
 				}
 				continue;
 			}
 			const body = definition.body;
 			if (!body) continue;
-			this.#dots_of(context, scene, [Parts.place(part, 0, 0), Parts.place(part, body[0], 0)], 'p' + part.id, reading.current, 0);
-			this.#dots_of(context, scene, [Parts.place(part, body[1], 0), Parts.place(part, 4, 0)], 'p' + part.id, reading.current, body[1]);
+			this.#dots_of(context, scene, [Parts.place(part, 0, 0), Parts.place(part, body[0], 0)], 'p' + part.id, reading.current, 0, covered);
+			this.#dots_of(context, scene, [Parts.place(part, body[1], 0), Parts.place(part, 4, 0)], 'p' + part.id, reading.current, body[1], covered);
 		}
+		context.restore();
 	}
 
-	// One current's dots, or its arrowhead, along a path of grid points. key: its own in the scene's phases and arrows; past: how much of its way is behind it as the path begins.
-	static #dots_of(context, { phases, arrows, settings }, path, key, current, past) {
-		const radius = this.#dot * this.#finer();
+	// Draws one current's dots, or its arrowhead, along a path of grid points, as #draw_dots has set the context for them. key: its own in the scene's phases and arrows; past: how much of its way is behind it as the path begins; covered: see #draw_dots.
+	static #dots_of(context, { phases, arrows, settings }, path, key, current, past, covered = []) {
 		if (!arrows) {
-			if (Math.abs(current) >= 1e-15) this.dots_along(context, path, (phases.get(key) || 0) - past, radius);
+			if (Math.abs(current) >= 1e-15) this.dots_along(context, path, (phases.get(key) || 0) - past, covered);
 			return;
 		}
 		const { arrow } = arrows.get(key) || { arrow: Arrows.of(current, current, settings) };
-		if (arrow) this.arrows_along(context, path, arrow.way, radius * arrow.size);
+		if (arrow) this.arrows_along(context, path, arrow.way, this.#dot * this.#finer() * arrow.size, covered);
 	}
 
 	/*
@@ -1228,6 +1248,7 @@ class Board extends Camera {
 				const { width } = context.measureText(bits ? text : "−0.00 mV");
 				if (!this.#take_room([{ left: point.x + 2, top: point.y - 17, right: point.x + width + 8, bottom: point.y - 2 }], room)) continue;
 			}
+			this.piece(context);
 			this.pill(context, text, point.x + 5, point.y - 4, this.colors.ink_soft);
 		}
 	}
