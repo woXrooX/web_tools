@@ -1087,7 +1087,7 @@
 		commands, keyboard: delete, copy (what a copy takes), paste (where it lands), duplicate, nudge, shortcuts
 		chrome: the tools, the icon library, the style of the selection or the tool, color picker, size sliders, surface name, toast
 		panes: what is in the panes, which /Scripts/Panes shows and lays out, with what fills each before it opens (Panes.start)
-		images: IndexedDB asset store, paste, drop, picker
+		images: the database (object_store, and the page's stay, whose end closes it), the store for images, paste, drop, picker
 		clipboard and drop: the system clipboard, the Copy and Paste buttons, files dropped anywhere on the page
 		boards: one IndexedDB record per board; saving, boards that could not be saved (kept), what a page left as it went (save_and_leave, take_left), other tabs (take_over, joiner), opening, the menu
 		background: the board's background settings (set_background, apply_background) and what the Background tab holds
@@ -1107,10 +1107,11 @@
 		No two elements of a board have one id. A file can (part_twins).
 		A missing stored field means its default from element_defaults. Old boards, hand-written files and AI-written files must keep opening.
 		The loader repairs rather than drops where intent is clear: type_aliases and shape_aliases, cx / cy placement, sizes clamped to size_ranges. A connector end with no live target and no coordinates drops the connector (settle_links).
-		Board data lives in IndexedDB ("boards"), image bytes in "assets", keyed by content hash, those of an opened file too. localStorage holds only small settings.
+		Board data lives in IndexedDB ("boards"), image bytes in "assets", keyed by content hash, those of an opened file too. localStorage holds only small settings, and what a page had not saved as it went.
 		Other tabs may have the same board open. A save reads the stored record in the transaction that writes it, and first takes over what another tab saved (save_open_board). Nothing is written without that look, not even by a page that goes: it leaves its last changes in localStorage (save_and_leave, take_left).
 		What is not saved yet is found by comparing objects with those of saved: an element, or the background, that did not change has to stay the same object.
 		A write counts once its transaction has completed. With no room left every request goes well and the transaction is aborted.
+		No page goes with a transaction open, or with the database: Safari keeps the page as it is, for Back, and every other page of the tool then waits for the end of that transaction and goes on loading, for good. So all that is done to the database goes through object_store(). The end of the page's stay ends it, and it begins again if the page comes back: it may run twice.
 		Nothing is requested from an address that a file gives: import_assets() reads data: URLs only.
 		The screen, PNG export and SVG export draw in the same order: the background, surfaces (each clipped, contents inside), then loose items, then connectors.
 		The background is painted on the scene canvas by Background.paint() in draw_scene(), never as a CSS background, so it lines up with the snap grid and exports can include it. Keep only settings that went through Background.complete().
@@ -1167,6 +1168,7 @@
 		The icon library: pick an icon, place it, pick the next; Enter in the search takes the first one; I opens and closes it.
 		Slow loading (network throttling in the developer tools): the panes are there from the first moment, with a light that goes over them.
 		Two tabs with one board: draw and move in both by turns, undo in both, close one, delete the board in one. Each shows what the other did, and nothing is lost after a reload.
+		A page that is left at once, in Safari, with the board open in a second tab too: type the address of another page into the address bar, scroll the board, press Enter within 0.3 s, and open the tool again in the same tab. It opens, with the board where it was scrolled to. The same with a line drawn in place of the scrolling, which the second tab has within a second; then Back twice, to the page that was left: it has the line and works on.
 		No room left: in Chrome's developer tools, Application, Storage, simulate a quota of 0 MB and reload. Draw: the notice says so and gives a file. New, the menu ("not saved") and switching still work; with the quota off again everything is saved.
 		The menus, at 1440 × 900 and 390 × 844, with the mouse, a finger and the keyboard: Export from ⋯, which stays open. Escape closes one after the other; a choice, ⋯ and a press on the board close both.
 		Keyboard only: Tab through the panes, a menu opened and closed, Enter and Space on its buttons, the arrows on a slider. After a press on the board the arrows move the selection, into a surface and out of it; a held arrow is one undo step. Ctrl + Z and the tools' letters with a Russian keyboard.
@@ -1214,7 +1216,8 @@
 		Added: search words on existing icons where a common name found nothing ("settings" finds Service, "proxy" finds Load balancer).
 		Changed: the drawings moved out of this file into the shared SVG library (/SVG, one file each), so every tool uses the same ones. The board draws an icon from its file's path data, so PNG and SVG exports are as before and stand on their own. The board's icons load first and then all the others, so the picker works without a connection.
 		Changed: tabs with the same board take over each other's changes, element by element and field by field; before, the last to save won. No tab is locked out and nothing is asked. Where both changed one field, the one that saves later wins. Undo takes back only what was done in its own tab.
-		Added: a page that goes leaves in localStorage what it has not saved, such as a text that is still being written. The store can't be used then: Safari drops the write, and without a look at the record it could undo what another tab saved. Only the fields that differ go there: 3,000 strokes that were moved take 70 KB, with their points 11 MB, which do not fit.
+		Added: a page that goes leaves in localStorage what it has not saved, such as a text that is still being written. The store can't be used then: Chrome drops a write that is still open, Safari leaves it open, and without a look at the record it could undo what another tab saved. Only the fields that differ go there: 3,000 strokes that were moved take 70 KB, with their points 11 MB, which do not fit.
+		Fixed: a tool that was left in Safari while it saved, or while it made its database on the very first visit, went on loading for good when it was opened again, and so did every other tab with it. Safari keeps the page as it is, and with it the open transaction, for whose end everybody waits. So the end of the page's stay ends its transactions and closes the database. The view goes into localStorage too, as Chrome lost its last move, and is stored as it was left, also by a tab that shows another part of the board. Another tab hears of what was left by the browser's storage event: in Safari a message can come before that tab sees what it is about. circuit_simulator had the same fault and has the same fix (its Store.js, with tests).
 		Kept: every save reads the board first, which about doubles its time (3,000 strokes of 100 points: 59 ms instead of 31). Saves wait until nothing is drawn, moved or typed, so it is not felt.
 		Added: a notice that stays for as long as a board cannot be saved, with a button that saves it to a file. A message that passes was missed, or came once and never again. It has a row of its own at the top; over the page it hid the board menu on a phone. Boards that are left meanwhile stay in memory and are saved once there is room.
 		Changed: elements join and leave surfaces while they move, by a drag or the arrow keys. Before, only a drop did it, and what had left its surface was not seen until then, or for good.
@@ -5211,6 +5214,17 @@
 	const image_cache = new Map();
 	let database = null;
 
+	/*
+		The page's stay: from its start, or its return by Back, until it goes.
+		The browser keeps a page that went as it is, and Safari's keeps an open
+		transaction with it: every other page of the tool, in all tabs, then
+		waits for the end of that, and goes on loading. So the end of the stay
+		ends every transaction and closes the database, and nothing begins
+		until the page is back. Nothing waits to hear how they ended either:
+		Safari does not always tell.
+	*/
+	let stay = new AbortController();
+
 	function open_database() {
 		if (!database) {
 			database = new Promise(function (resolve, reject) {
@@ -5229,21 +5243,60 @@
 					database = null;
 					reject(request.error);
 				};
+				stay.signal.addEventListener("abort", function () {
+					database = null;
+					request.onsuccess = request.onerror = null;
+					reject(stay.signal.reason);
+					/*
+						On the very first visit it is made in a transaction too, which
+						is over for Safari only once the page has heard of it, or has
+						closed the database. Neither may be there yet.
+					*/
+					try { request.transaction.abort(); } catch (error) {}
+					try { request.result.close(); } catch (error) {}
+				});
 			});
 		}
 		return database;
 	}
 
-	// The end of the transaction counts: with no room left in the browser each request goes well, and then the whole is aborted.
-	function object_store(name, mode, work) {
-		return open_database().then(function (db) {
-			return new Promise(function (resolve, reject) {
-				const transaction = db.transaction(name, mode);
-				const request = work(transaction.objectStore(name));
-				transaction.oncomplete = function () { resolve(request ? request.result : undefined); };
-				transaction.onabort = function () { reject(transaction.error); };
-			});
-		});
+	/*
+		The end of the transaction counts: with no room left in the browser
+		each request goes well, and then the whole is aborted. What the end of
+		the stay cut off begins again once the page is back; work is then called
+		with true.
+	*/
+	async function object_store(name, mode, work) {
+		for (let again = false; ; again = true) {
+			if (stay.signal.aborted) await new Promise(function (resolve) { window.addEventListener("pageshow", resolve, { once: true }); });
+			const { signal } = stay;
+			try {
+				const db = await open_database();
+				return await new Promise(function (resolve, reject) {
+					const transaction = db.transaction(name, mode);
+					const cut_off = function () {
+						// One that is over, and only did not say so yet, can't be aborted.
+						try { transaction.abort(); } catch (error) { return; }
+						reject(signal.reason);
+					};
+					signal.addEventListener("abort", cut_off);
+					// Safari may still report a success to one that was cut off.
+					transaction.addEventListener("success", function (event) { if (signal.aborted) event.stopPropagation(); }, true);
+					const request = work(transaction.objectStore(name), again);
+					transaction.oncomplete = function () {
+						signal.removeEventListener("abort", cut_off);
+						resolve(request ? request.result : undefined);
+					};
+					transaction.onabort = function () {
+						signal.removeEventListener("abort", cut_off);
+						reject(transaction.error);
+					};
+				});
+			}
+			catch (error) {
+				if (!signal.aborted) throw error;
+			}
+		}
 	}
 
 	function asset_put(id, blob) {
@@ -5258,8 +5311,9 @@
 		return object_store("assets", "readonly", function (store) { return store.getAllKeys(); });
 	}
 
+	// Not once the page was away: another one may use the image by then. The next start looks anew.
 	function asset_delete(id) {
-		return object_store("assets", "readwrite", function (store) { return store.delete(id); });
+		return object_store("assets", "readwrite", function (store, again) { if (!again) return store.delete(id); });
 	}
 
 	function is_svg(blob) {
@@ -5640,6 +5694,9 @@
 
 	// Another tab may have saved the board since this one last looked.
 	let outdated = false;
+
+	// The open board as this page left it when it went, once another page has taken its last changes (take_left); else null.
+	let taken = null;
 	let save_timer = null;
 
 	/*
@@ -5699,7 +5756,11 @@
 	}
 
 	function view_changed() {
-		return view.x !== saved.view.x || view.y !== saved.view.y || view.zoom !== saved.view.zoom;
+		return !same_view(view, saved.view);
+	}
+
+	function same_view(one, other) {
+		return Boolean(one && other) && one.x === other.x && one.y === other.y && one.zoom === other.zoom;
 	}
 
 	// The time that a changed record is stored with. It is later than that of the version before, whatever the clock says.
@@ -5731,17 +5792,22 @@
 		}
 		if (!outdated && !content_changed() && !view_changed()) return;
 		const id = board.id;
-		let written = null, changed = false, gone = false;
+		let written, changed, gone;
 		await object_store("boards", "readwrite", function (store) {
+			// Here, since a save that was cut off begins again.
+			written = null;
+			changed = gone = false;
 			const request = store.get(id);
 			request.onsuccess = function () {
-				if (leaving && leaving.has(id)) return;
 				// Something began, or another board opened, while the store was read. A stroke joins the elements only at its end.
 				if (board.id !== id || before || (action && action.kind !== "stroke")) {
 					schedule_save();
 					return;
 				}
 				const record = request.result, left = record && take_left(record);
+				// Stored by the page that took it, and maybe changed or deleted since: no longer a change of this one.
+				if (taken && taken.id === id && (!record || record.updated > board.updated)) saved = taken;
+				taken = null;
 				if (record && record.updated > board.updated) take_over(record);
 				if (left) {
 					// The store does not have this yet, so saved stays what it was.
@@ -5753,10 +5819,11 @@
 				changed = content_changed();
 				// A board that is no longer in the store comes back only with a change made here.
 				gone = !record && !changed;
-				if (gone || (!changed && !view_changed())) return;
+				if (gone || (!changed && !view_changed() && !left)) return;
 				written = board_record();
 				if (changed) written.updated = next_time(written);
-				store.put(written);
+				// What another page left is stored with the view that it had.
+				store.put(left ? Object.assign({}, written, { view: left.record.view }) : written);
 			};
 		});
 		if (changed) tell_tabs(id, false);
@@ -5773,9 +5840,10 @@
 
 	async function save_kept_board(id, left) {
 		await object_store("boards", "readwrite", function (store) {
+			// It is open again, or another page took it while this one was away.
+			if (kept.get(id) !== left) return;
 			const request = store.get(id);
 			request.onsuccess = function () {
-				if (leaving && leaving.has(id)) return;
 				// Another tab may have saved it since it was left.
 				const record = request.result && left.saved ? with_changes(request.result, changes_of(left)) : left.record;
 				store.put(Object.assign({}, record, { view: left.record.view, updated: next_time(record) }));
@@ -5805,6 +5873,7 @@
 		}
 		if (left.record.name !== left.saved.name) changes.settings.name = left.record.name;
 		if (left.record.background !== left.saved.background) changes.settings.background = left.record.background;
+		if (!same_view(left.record.view, left.saved.view)) changes.settings.view = left.record.view;
 		return changes;
 	}
 
@@ -5824,44 +5893,40 @@
 	}
 
 	/*
-		The page goes, and no answer of the store would reach it any more;
-		Safari drops even a write that was begun. localStorage writes at once,
-		so what is not saved yet waits there for the next tab that saves or
-		opens the board (take_left). Each page has a key of its own, since a
-		browser that is closed ends several at once.
+		The page goes, and no answer of the store would reach it any more, so a
+		save that is under way ends here. localStorage writes at once, so what
+		is not saved yet waits there for the next tab that saves or opens the
+		board (take_left). Each page has a key of its own, since a browser that
+		is closed ends several at once.
 	*/
 	const left_key = board_key + ".left.";
 
-	/*
-		The keys of what the page left there as it went, by board; null while it
-		is here. A save that is still under way must neither take that back nor
-		write it: another tab may have taken it and gone on by now.
-	*/
-	let leaving = null;
+	// The keys of what this page left there as it went, by board.
+	const left_keys = new Map();
 
 	function save_and_leave() {
+		stay.abort();
 		if (!board) return;
 		finish_everything();
-		leaving = new Map();
 		const lefts = new Map(kept);
-		if (content_changed()) lefts.set(board.id, { record: board_record(), saved: saved });
+		if (content_changed() || view_changed()) lefts.set(board.id, { record: board_record(), saved: saved });
 		for (const [id, left] of lefts) {
 			// One that the store never had would not be found again.
 			if (!left.saved) continue;
 			const key = left_key + id + '.' + new_id();
-			// Without room there either, a last save may still get through.
+			// Without room there either it is saved only if the page comes back.
 			try {
 				localStorage.setItem(key, JSON.stringify(changes_of(left)));
-				leaving.set(id, key);
+				left_keys.set(id, key);
 			}
 			catch (error) {}
-			tell_tabs(id, false);
 		}
 	}
 
 	// A record of the store together with what pages that went had not saved of it, in the form of kept; null when there is no such thing.
 	function take_left(record) {
-		if (leaving) return null;
+		// What this page left is for the next one.
+		if (stay.signal.aborted) return null;
 		let joined = record;
 		try {
 			for (const key of Object.keys(localStorage)) {
@@ -5912,9 +5977,18 @@
 	if (tabs) tabs.addEventListener("message", function (event) {
 		if (!board || event.data.id !== board.id) return;
 		board.deleted = event.data.deleted;
+		look_again();
+	});
+
+	// A page left something of the board as it went. localStorage shows it here from this event on: a message of it could come too early.
+	window.addEventListener("storage", function (event) {
+		if (board && event.newValue && event.key.startsWith(left_key + board.id + '.')) look_again();
+	});
+
+	function look_again() {
 		outdated = true;
 		if (document.visibilityState === "visible") save_board();
-	});
+	}
 
 	/*
 		Lets what another tab has saved into the open board. Both come from
@@ -7294,11 +7368,16 @@
 	});
 
 	window.addEventListener("pagehide", save_and_leave);
-	// Back can bring the page again as it was. What it left is its own again.
+	// Back can bring the page again as it was. What it left is its own again, unless another page has taken it.
 	window.addEventListener("pageshow", function () {
-		if (!leaving) return;
-		for (const key of leaving.values()) localStorage.removeItem(key);
-		leaving = null;
+		if (!stay.signal.aborted) return;
+		stay = new AbortController();
+		for (const [id, key] of left_keys) {
+			if (localStorage.getItem(key) !== null) localStorage.removeItem(key);
+			else if (id === board.id) taken = board_record();
+			else kept.delete(id);
+		}
+		left_keys.clear();
 		outdated = true;
 		save_board();
 	});

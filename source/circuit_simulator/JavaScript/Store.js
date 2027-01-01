@@ -17,6 +17,10 @@
 
 	One circuit open in several tabs. Each has the whole of it and saves the whole of it, so what one has stored must never be written over by one that knows only an older version. updated tells the versions apart: a tab
 	gives put() the times at which it read or stored the circuit itself, and a stored one with another time stays and comes back to it (App.#take_over). start() tells a tab when another one has stored a circuit changed.
+
+	A page that goes. The browser keeps it as it is, for Back, and Safari's keeps an open transaction with it: every other page of the tool, in all tabs, then waits for the end of that, and goes on loading. So the end of the page's
+	stay (leave) ends every transaction and closes the database, and nothing begins until the page is back (come_back). Nothing waits to hear how they ended either: Safari does not always tell. What was not stored yet waits in
+	localStorage, which writes at once: { record, versions } as put() has them, each under a key of its own. The next page that starts, hears of it or comes back stores it (#take_left).
 */
 class Store {
 	/////////////////////////// Static
@@ -30,10 +34,16 @@ class Store {
 	static name_order = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
 	static #name = "web_tools.circuit_simulator";
+	// A promise of the database, or null while it is closed.
 	static #database = null;
 	static #memory = null;
 	// Between the tabs: the id of each circuit that one of them has stored changed.
 	static #channel = null;
+	static #left_key = "web_tools.circuit_simulator.left.";
+	// The page's stay, from its start or its return until it goes. Its end ends whatever is under way.
+	static #stay = new AbortController();
+	// What put() has not stored yet: { record, versions, left (whether it waits in localStorage now) }.
+	static #unstored = new Set();
 
 
 	/////////// APIs
@@ -41,7 +51,7 @@ class Store {
 	// Opens the database. changed(id) is called whenever another tab has stored a circuit changed. Resolves to null, or to the error that made the store fall back to memory.
 	static async start(changed) {
 		try {
-			this.#database = await this.#open();
+			await this.#in_one_stay(() => this.#open());
 		}
 		catch (error) {
 			this.persistent = false;
@@ -50,7 +60,38 @@ class Store {
 		}
 		this.#channel = new BroadcastChannel(this.#name);
 		this.#channel.addEventListener("message", (event) => changed(event.data));
+		// A page left something as it went. localStorage shows it here from this event on: a message of it could come too early.
+		window.addEventListener("storage", async ({ key, newValue }) => {
+			if (!newValue || !key.startsWith(this.#left_key)) return;
+			const { record, versions } = JSON.parse(newValue);
+			// No other tab needs a view that moved.
+			if (versions.includes(record.updated)) return;
+			await this.#take_left();
+			changed(record.id);
+		});
+		await this.#take_left();
 		return null;
+	}
+
+	// The page goes (see the header).
+	static leave() {
+		this.#stay.abort();
+		for (const kept of this.#unstored) {
+			const { record, versions } = kept;
+			// Without room there either it is stored only if the page comes back.
+			try { localStorage.setItem(this.#left_key + this.#new_id(), JSON.stringify({ record: record, versions: Array.from(versions || []) })); }
+			catch (error) { continue; }
+			kept.left = true;
+			if (versions) versions.add(record.updated);
+		}
+	}
+
+	// The page is here. Resolves to whether it had been gone, once what was left is stored.
+	static async come_back() {
+		if (!this.#stay.signal.aborted) return false;
+		this.#stay = new AbortController();
+		await this.#take_left();
+		return true;
 	}
 
 	// A new record, not stored yet.
@@ -83,15 +124,22 @@ class Store {
 		}
 		// As it is now: the stored one is there to look at only later.
 		const copy = Object.assign({}, record);
+		const kept = { record: copy, versions: versions, left: false };
+		this.#unstored.add(kept);
 		let written = false;
 		const stored = await this.#request("readwrite", (store) => {
 			const request = store.get(copy.id);
 			request.onsuccess = () => {
-				written = !versions || (request.result ? versions.has(request.result.updated) : !versions.has(copy.updated));
+				// What waits in localStorage is stored from there.
+				if (kept.left) return;
+				const there = request.result;
+				// Not over a later one of this tab either: what was cut off as the page went may come after it.
+				written = !versions || (there ? versions.has(there.updated) && there.updated <= copy.updated : !versions.has(copy.updated));
 				if (written) store.put(copy);
 			};
 			return request;
-		});
+		}).finally(() => this.#unstored.delete(kept));
+		if (kept.left) return null;
 		if (!written) return stored || null;
 		if (versions) versions.add(copy.updated);
 		if (!stored || stored.updated !== copy.updated) this.#channel.postMessage(copy.id);
@@ -127,8 +175,9 @@ class Store {
 
 	/////////// Helpers
 
+	// The browser can close it, such as after a long time in the background. The next use opens it again.
 	static #open() {
-		return new Promise((resolve, reject) => {
+		if (!this.#database) this.#database = new Promise((resolve, reject) => {
 			if (typeof indexedDB === "undefined") {
 				reject(new Error("This browser has no IndexedDB."));
 				return;
@@ -138,20 +187,84 @@ class Store {
 				const database = request.result;
 				if (!database.objectStoreNames.contains("circuits")) database.createObjectStore("circuits", { keyPath: "id" });
 			};
-			request.onsuccess = () => resolve(request.result);
-			request.onerror = () => reject(request.error);
+			request.onsuccess = () => {
+				request.result.onclose = () => { this.#database = null; };
+				resolve(request.result);
+			};
+			request.onerror = () => {
+				this.#database = null;
+				reject(request.error);
+			};
+			const { signal } = this.#stay;
+			signal.addEventListener("abort", () => {
+				this.#database = null;
+				request.onsuccess = request.onerror = null;
+				reject(signal.reason);
+				// On the very first visit it is made in a transaction too, which is over for Safari only once the page has heard of it, or has closed the database. Neither may be there yet.
+				try { request.transaction.abort(); } catch (error) {}
+				try { request.result.close(); } catch (error) {}
+			});
+		});
+		return this.#database;
+	}
+
+	// Resolves to what work resolves to, which gets the signal that the page's stay is over. What that cut off begins again once the page is back.
+	static async #in_one_stay(work) {
+		while (true) {
+			if (this.#stay.signal.aborted) await new Promise((resolve) => window.addEventListener("pageshow", resolve, { once: true }));
+			const { signal } = this.#stay;
+			try {
+				return await work(signal);
+			}
+			catch (error) {
+				if (!signal.aborted) throw error;
+			}
+		}
+	}
+
+	// One transaction on "circuits", which resolves to the result of the request that work returns. A full disk aborts the transaction instead of failing the request, and a request that fails aborts it too: its end counts.
+	static #request(mode, work) {
+		return this.#in_one_stay(async (signal) => {
+			const database = await this.#open();
+			return new Promise((resolve, reject) => {
+				const transaction = database.transaction("circuits", mode);
+				const cut_off = () => {
+					// One that is over, and only did not say so yet, can't be aborted.
+					try { transaction.abort(); } catch (error) { return; }
+					reject(signal.reason);
+				};
+				signal.addEventListener("abort", cut_off);
+				// Safari may still report a success to one that was cut off.
+				transaction.addEventListener("success", (event) => { if (signal.aborted) event.stopPropagation(); }, true);
+				const request = work(transaction.objectStore("circuits"));
+				transaction.oncomplete = () => {
+					signal.removeEventListener("abort", cut_off);
+					resolve(request.result);
+				};
+				transaction.onabort = () => {
+					signal.removeEventListener("abort", cut_off);
+					reject(transaction.error || new Error("The browser stopped the storage transaction."));
+				};
+			});
 		});
 	}
 
-	// One transaction on "circuits", which resolves to the result of the request that work returns. A full disk aborts the transaction instead of failing the request, so both reject.
-	static #request(mode, work) {
-		return new Promise((resolve, reject) => {
-			const transaction = this.#database.transaction("circuits", mode);
-			const request = work(transaction.objectStore("circuits"));
-			transaction.oncomplete = () => resolve(request.result);
-			transaction.onerror = () => reject(transaction.error || request.error);
-			transaction.onabort = () => reject(transaction.error || new Error("The browser stopped the storage transaction."));
-		});
+	// Stores what pages that went had not stored any more (leave), as put() does: not where another tab has changed the circuit since.
+	static async #take_left() {
+		if (!this.#channel) return;
+		try {
+			for (const key of Object.keys(localStorage)) {
+				const text = key.startsWith(this.#left_key) ? localStorage.getItem(key) : null;
+				if (text === null) continue;
+				const { record, versions } = JSON.parse(text);
+				await this.put(record, new Set(versions));
+				// Only now: a page that starts at this moment finds it here or in the store.
+				localStorage.removeItem(key);
+			}
+		}
+		catch (error) {
+			// The browser has no room, most likely. It stays there for the next page, and the app hears of that with its own next save.
+		}
 	}
 
 	static #new_id() {

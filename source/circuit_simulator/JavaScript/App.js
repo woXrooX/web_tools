@@ -1960,8 +1960,8 @@ class App {
 
 	/*
 		Marks the open circuit changed. A single action (an edit, a switch, a setting) saves at once: a save commits in
-		about a millisecond (measured in Chromium), while a write that starts as the page unloads may be dropped. A
-		continuous change (panning, zooming, typing a name) saves 300 ms after it stops.
+		about a millisecond (measured in Chromium), while one that has not ended as the page goes takes the longer way
+		through localStorage (Store.leave). A continuous change (panning, zooming, typing a name) saves 300 ms after it stops.
 	*/
 	static #schedule_save(at_once = false) {
 		if (Viewing.on) return;
@@ -5237,8 +5237,15 @@ class App {
 
 		window.addEventListener("hashchange", () => this.#open_linked());
 
-		// Leaving or hiding the page saves at once, so a change made just before is not lost.
-		window.addEventListener("pagehide", () => this.#save());
+		// Leaving or hiding the page saves at once, so a change made just before is not lost. What the store does not get to any more it leaves for the next page.
+		window.addEventListener("pagehide", () => {
+			this.#save();
+			Store.leave();
+		});
+		// Back can bring the page again as it was. Another one may have changed the circuit meanwhile.
+		window.addEventListener("pageshow", async () => {
+			if (await Store.come_back()) this.#look_again();
+		});
 		document.addEventListener("visibilitychange", () => {
 			if (document.visibilityState === "hidden") this.#save();
 			else {
