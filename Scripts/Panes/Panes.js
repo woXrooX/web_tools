@@ -5,16 +5,16 @@
 	circuit_simulator has its own class for this, Surfaces, as what opens there is made anew each time, several in one place. It shares the styles and the footer.
 
 	A page with panes has, in this order, those that it needs:
-		<link rel="stylesheet" href="../../styles/panes.css?v=3"> after core.css;
+		<link rel="stylesheet" href="../../styles/panes.css?v=4"> after core.css;
 		<body class="loading">, until the tool is ready;
-		<header class="pane bar top_bar">: buttons, with <span class="space"></span> before those at the right. Those that a phone has in ⋯, as its header has no room for them, are in a <div class="header_actions"> before the button of ⋯, each with the class menu_row, an icon and a word;
+		<header class="pane bar top_bar">: buttons, with <span class="space"></span> before those at the right. What is pressed only now and then is in ⋯ (AGENTS.md, Design);
 		<div class="notice" role="alert" hidden>: what has to be seen for as long as it is so;
 		<section class="pane tool_rail" aria-label="Tools"><div class="bar tools">: a button with an icon each;
 		<section class="pane left_pane" id="…" aria-label="…">, and after the canvas the same with right_pane: a <div class="pane_head"> with an h2 and a <button class="pane_hide">, and a <div class="pane_body">;
 		<main class="viewport" id="viewport">: the canvas;
 		<section class="pane bar footer_row" aria-label="Footer"><div class="view_controls" role="group" aria-label="View">: what moves the view. Its ✕, the tabs and the edge that drags its height come from Footer.js;
 		<section class="pane footer_pane" id="…" aria-label="…" hidden>: each of the others. Its aria-label is the name on its tab, as is that of a pane beside the canvas;
-		<section class="menu" id="…" aria-label="…" popover>: menus, with the class menu_row for each thing in them, and rule for a line between two groups. The button that opens one names it with popovertarget="…". One that opens from a row of another menu is in that one, right after the row, which ends with a second icon, chevron_right: both stay open, side by side (AGENTS.md, Design). That of ⋯ has the class more_menu too;
+		<section class="menu" id="…" aria-label="…" popover>: menus, with the class menu_row for each thing in them, and rule for a line between two groups. The button that opens one names it with popovertarget="…". One that opens from a row of another menu is in that one, right after the row, which ends with a second icon, chevron_right: both stay open, side by side (AGENTS.md, Design);
 		<div class="toast" role="status" hidden>: a short message;
 		<script src="../../Scripts/Panes/Footer.js?v=2"></script>, then this file and the tool's own script, which calls Panes.start().
 	The canvas gets another place and size with each pane that opens. A tool keeps what it shows where it is in the window, and draws at once in a ResizeObserver, as a canvas is blank after it was resized.
@@ -60,7 +60,6 @@ class Panes {
 		Footer.narrow.addEventListener("change", () => this.#place());
 		window.addEventListener("resize", () => this.#show());
 		this.#bind_menus();
-		this.#bind_actions();
 		this.#place();
 	}
 
@@ -171,21 +170,6 @@ class Panes {
 		button.addEventListener("click", () => this.#hide(item, !item.hidden));
 		pane.querySelector(".pane_hide").addEventListener("click", () => this.#hide(item, true));
 		item.next = pane.nextElementSibling;
-	}
-
-	// The header's actions are at the top of ⋯ on a phone.
-	static #bind_actions() {
-		const actions = document.querySelector(".header_actions");
-		if (!actions) return;
-		const menu = document.querySelector(".more_menu");
-		const next = actions.nextElementSibling;
-		const phone = matchMedia("(max-width: 559px)");
-		const place = () => {
-			if (phone.matches) menu.prepend(actions);
-			else next.before(actions);
-		};
-		phone.addEventListener("change", place);
-		place();
 	}
 
 	static #layout() {

@@ -196,21 +196,6 @@ body.tabs_under {
 	margin-bottom: var(--pane_gap);
 }
 
-/* What a phone has in ⋯ (Panes.js), with its icons, and without a line above what is there anyway. */
-.header_actions {
-	display: flex;
-	gap: 2px;
-}
-
-.menu .header_actions {
-	flex-direction: column;
-}
-
-.bar .header_actions .glyph,
-.menu .rule:first-child {
-	display: none;
-}
-
 /* Down the left edge. Where the footer leaves too little height for all the tools, they get a little lower, and then scroll. */
 .tool_rail {
 	grid-area: tools;

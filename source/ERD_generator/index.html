@@ -14,7 +14,7 @@
 <meta name="theme-color" content="#0e0f12">
 
 <link rel="stylesheet" href="../../styles/core.css">
-<link rel="stylesheet" href="../../styles/panes.css?v=3">
+<link rel="stylesheet" href="../../styles/panes.css?v=4">
 <style>
 	/* The page is split into panes, as that of every tool with a canvas (AGENTS.md, Design): styles/panes.css lays them out. This is what is in them. */
 
@@ -553,16 +553,7 @@
 	<input type="search" id="find_table" list="table_names" placeholder="Find a table" autocomplete="off" spellcheck="false" aria-label="Find a table">
 	<datalist id="table_names"></datalist>
 	<span class="space"></span>
-	<div class="header_actions">
-		<button type="button" class="menu_row" id="open_button" title="Open .sql files"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open</button>
-		<button type="button" class="menu_row" id="layout_button" title="Discard manual positions and arrange every table again"><svg class="glyph" aria-hidden="true"><use href="../../SVG/flowchart.svg#svg"></use></svg>Auto layout</button>
-		<button type="button" class="menu_row" id="export_button" popovertarget="export_menu" title="Export the whole diagram"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export<svg class="glyph" aria-hidden="true"><use href="../../SVG/chevron_right.svg#svg"></use></svg></button>
-		<section class="menu" id="export_menu" aria-label="Export" popover>
-			<button type="button" class="menu_row" id="export_png">Export PNG</button>
-			<button type="button" class="menu_row" id="export_svg">Export SVG</button>
-		</section>
-	</div>
-	<button type="button" class="icon" id="menu_button" aria-label="More" popovertarget="main_menu" title="More"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
+	<button type="button" class="icon" id="menu_button" aria-label="More" popovertarget="main_menu" title="Open, auto layout, export"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
 </header>
 <input type="file" id="file_input" accept=".sql,.txt,.ddl,.psql,text/plain,application/sql" multiple hidden>
 
@@ -618,7 +609,14 @@
 	<p class="no_problems">No problems. What is wrong with the SQL, or worth knowing about it, shows here.</p>
 </section>
 
-<section class="menu more_menu" id="main_menu" aria-label="More" popover>
+<section class="menu" id="main_menu" aria-label="More" popover>
+	<button type="button" class="menu_row" id="open_button" title="Open .sql files"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open…</button>
+	<button type="button" class="menu_row" id="layout_button" title="Discard manual positions and arrange every table again"><svg class="glyph" aria-hidden="true"><use href="../../SVG/flowchart.svg#svg"></use></svg>Auto layout</button>
+	<button type="button" class="menu_row" id="export_button" popovertarget="export_menu" title="Export the whole diagram"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export<svg class="glyph" aria-hidden="true"><use href="../../SVG/chevron_right.svg#svg"></use></svg></button>
+	<section class="menu" id="export_menu" aria-label="Export" popover>
+		<button type="button" class="menu_row" id="export_png">Export PNG</button>
+		<button type="button" class="menu_row" id="export_svg">Export SVG</button>
+	</section>
 	<div class="rule"></div>
 	<button type="button" class="menu_row" id="example_button"><svg class="glyph" aria-hidden="true"><use href="../../SVG/idea.svg#svg"></use></svg>Load example</button>
 	<div class="rule"></div>
@@ -631,7 +629,7 @@
 </div>
 
 <script src="../../Scripts/Panes/Footer.js?v=2"></script>
-<script src="../../Scripts/Panes/Panes.js?v=3"></script>
+<script src="../../Scripts/Panes/Panes.js?v=4"></script>
 <script>
 	/*
 		PROTOCOL: ERD_generator
@@ -663,7 +661,7 @@
 
 		MANUAL TESTS before finishing
 		The panes, at 1440 × 900, 1180 × 820, 820 × 1180, 390 × 844 and 667 × 375: the SQL hidden and back; Problems; the footer minimized by ✕, J, the tab that shows and its edge, and open again by J, a tab and its edge; that edge and the SQL's dragged with the mouse, a finger and the arrows. The diagram never moves in the window. The window made narrower and wider while something is typed. A reload keeps what is hidden and how large the panes are.
-		The menus, at 1440 × 900 and 390 × 844, with the mouse, a finger and the keyboard: Export from the header, and on the phone from ⋯, which stays open.
+		The menus, at 1440 × 900 and 390 × 844, with the mouse, a finger and the keyboard: Export from ⋯, which stays open. Escape closes one after the other; a choice, ⋯ and a press on the diagram close both.
 		A press on a problem, and two on a table, open its line in the SQL: with the SQL hidden, and in a narrow window.
 		Files: dropped anywhere on the page, two of one name, some twenty; renamed and removed, with Undo. A reload. Two tabs with this page, typing in both by turns.
 		The example, a table moved by hand, and Keys only, each as SVG and PNG: the same as on the screen.
@@ -673,9 +671,10 @@
 		Changed (the owner's wish, 2026-12-31): the page is split into panes, as every tool with a canvas is, with the code that they share: the header; the SQL at the left and the diagram; and a footer. Until then a column at the left had the SQL, its buttons and the problems, and below 820 px that was above the diagram on a page that scrolled. The diagram has 61 % of a window of 1440 × 900 (84 % without the SQL; before 66 % and 90 %), 87 % at 820 × 1180 (before 51 %) and 79 % at 390 × 844 (before 63 %).
 		Decided with it: the SQL keeps the width that a person drags; no other pane of these tools has that. Below 840 px it is the footer's first tab. Nothing is open there after a reload; Write SQL, in the empty diagram, opens it.
 		Decided with it: the problems are a tab of the footer, with how many there are, in the color of the worst.
-		Decided with it: Open, Auto layout and Export are in the header, and on a phone in ⋯, where Load example always is. There, ⋯ stays open while Export opens from it (the owner's wish for every such menu, later that day). Zoom, Fit and Keys only are in the footer's row.
+		Decided with it: zoom, Fit and Keys only are in the footer's row.
 		Decided with it: no site bar, as in the other two; ⋯ links back to web_tools. The tool's name, and that nothing is uploaded, are in the diagram while it is empty.
 		Changed (the owner's wish, 2026-12-31): the footer is open or minimized. ✕ minimizes it, and the edge that drags its height is there in both. For a day it was used like a window, with ✕ − +, and could be hidden and maximized too.
+		Changed (the owner's wish, 2027-01-01, for every tool with a canvas, as that needs the most space): Open, Auto layout and Export are in ⋯ at every width, above Load example. For a day they were in the header, and only on a phone in ⋯. ⋯ stays open while Export opens from it (the owner's wish for every such menu, 2026-12-31).
 		Limit: a window that crosses 840 px, such as an iPad that is turned, moves the text field in the page, and what Ctrl + Z goes back to is lost with that. The text, the caret and the scrolling stay.
 	*/
 
