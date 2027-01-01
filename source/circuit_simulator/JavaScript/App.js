@@ -10,8 +10,8 @@
 	its readings (right), the circuit's name the circuits and examples, the time the speed and the simulation's settings, ⋯ New, Open, Save,
 	Paste, the import of a SPICE netlist, Share and export, the guided labs and the guided build, Validate, Keys, the format for AI, Clear and the way back to web_tools.
 	The tools of the circuit have a tab each in the footer (Tabs.js; open_tool): the scope, which a probe opens too, the sweep, the debugger, the memories, the program,
-	the microcode, the levels, the script, and the errors, warnings and notes, which the status pill opens too. At the end of their row are zoom, Fit, Voltages and Current,
-	which lie over the boards while the footer is hidden. A pane that opens takes its room from the boards, and
+	the microcode, the levels, the script, and the errors, warnings and notes, which the status pill opens too. At the end of their row are zoom, Fit, Voltages and Current.
+	A pane that opens takes its room from the boards, and
 	what they show stays where it is (Views.resize). The boards' free area (Views.free_area) is where Fit fits, where a part shown by a jump or a selection
 	is brought by auto-pan (Views.reveal), and where the board's own labels go. Over the selection, with the
 	select tool, an action bar rotates, flips, copies and deletes, for a touch screen with no keys.
@@ -671,7 +671,6 @@ class App {
 		The netlist is the same, so the simulation runs on. The breadboard is the circuit's own, so where it shows alone the circuit itself is in use.
 	*/
 	static show_view(shown) {
-		Footer.restore();
 		this.#close_value_editor(true);
 		if (shown === "breadboard") this.use_sheet('');
 		const before = Views.shown();
@@ -826,7 +825,6 @@ class App {
 			this.show_view(other);
 			return;
 		}
-		Footer.restore();
 		this.#close_value_editor(true);
 		if (other === "breadboard") this.use_sheet('');
 		Views.use(other);
@@ -857,9 +855,8 @@ class App {
 		return this.#loose_wiring;
 	}
 
-	// The selection changed: its panel follows, and once nothing is being dragged it is brought into the free area, which a footer over the boards leaves first.
+	// The selection changed: its panel follows, and once nothing is being dragged it is brought into the free area.
 	static selection_changed() {
-		if (Editor.selection.size) Footer.restore();
 		this.refresh_panel(true);
 		this.#update_chrome();
 		this.#reveal_pending = Editor.selection.size > 0;
@@ -2075,10 +2072,7 @@ class App {
 			return false;
 		}
 		const pasted = Editor.paste(this.#clipboard);
-		if (pasted) {
-			this.#clipboard = pasted;
-			Footer.restore();
-		}
+		if (pasted) this.#clipboard = pasted;
 		this.#update_chrome();
 		return Boolean(pasted);
 	}
@@ -4375,10 +4369,10 @@ class App {
 		const editing = this.#editing_preview;
 		const net = editing ? null : this.#net();
 		const measured = editing ? null : this.#measure_lines();
-		// On a phone which view shows stands at the lower left of the boards, and under it, while there is no footer to hold them, the view controls reach there too: the legend goes above them.
+		// On a phone which view shows stands at the lower left of the boards, and under it, in the page that only shows a circuit, the view controls reach there too: the legend goes above them.
 		let legend_lift = 0;
 		if (Surfaces.compact)
-			for (const element of [this.#elements.view_switch, Viewing.on || Footer.gone() ? this.#elements.view_controls : null])
+			for (const element of [this.#elements.view_switch, Viewing.on ? this.#elements.view_controls : null])
 				if (element && element.offsetHeight) legend_lift += element.offsetHeight + 8;
 		this.#moving = new Set();
 		const drawn = new Set(['']);
@@ -5184,8 +5178,7 @@ class App {
 			event.clipboardData.setData("text/plain", this.#clipboard_text);
 		});
 		document.addEventListener("cut", (event) => {
-			// Not from boards that the footer covers, as their other keys (Keys.covered).
-			if (Viewing.on || Footer.maximized || this.#editable(event.target)) return;
+			if (Viewing.on || this.#editable(event.target)) return;
 			// After Ctrl + X the cut is made: its text goes on the clipboard. From a menu, the cut happens here.
 			const text = this.#cut_text || (this.cut(true) ? this.#clipboard_text : null);
 			this.#cut_text = null;

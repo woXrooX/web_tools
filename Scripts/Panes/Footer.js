@@ -1,13 +1,11 @@
 /*
-	web_tools: the footer of the tools with a canvas, the pane under the canvas that is as wide as the page (AGENTS.md, Design). It is used as a window of macOS is, with ✕ − + (the owner's wish, 2026-12-28), and is the same in every tool: styles/panes.css lays it out.
+	web_tools: the footer of the tools with a canvas, the pane under the canvas that is as wide as the page (AGENTS.md, Design). It is the same in every tool: styles/panes.css lays it out.
 
-	Its row has, from the left, the buttons of a window, a tab for each thing that can show in it, and what moves the view, which is the tool's own. What the open tab shows is under the row. All of it has one height, so the canvas keeps its size from one tab to the next.
-	A press on a tab opens what it is for, on the one that shows it closes the footer down to its row.
+	Its row has, from the left, ✕, a tab for each thing that can show in it, and what moves the view, which is the tool's own. What the open tab shows is under the row. All of it has one height, so the canvas keeps its size from one tab to the next.
+	It is open, or minimized to its row, and nothing else (the owner's wish, 2026-12-31). Until then it was used as a window of macOS is, with ✕ − +, and could be hidden and maximized too.
 
-	Hide takes the footer away, its row too. What moves the view stays, over the canvas, and with it a button that brings the footer back as it was, as J does. So does whatever a person does to open something in it (opened). A footer that was hidden is so when the page opens again.
-	Minimize puts it down to its row, and pressed again brings back what showed, at the size it had; J does both.
-	Maximize gives it all the room under the header, over the canvas, and pressed again takes it back. Whatever is to show on the canvas takes it back first (restore).
-	In between, a press on the row's top edge drags the height, and ↑ ↓, Home and End on it do the same (WAI-ARIA Authoring Practices, Window splitter). The height is kept in this browser, as a part of the page's height, so that it fits another window too; the styles hold it within limits.
+	A press on a tab opens what it is for. ✕ minimizes the footer, and so do J and a press on the tab that shows. J brings back what showed. Once a person has minimized it, it stays so until a person opens something in it, also when the page opens again: a tool that would open something by itself looks at down first.
+	The row's top edge is always there. A press on it drags the height, down as far as the row alone, and from there up again. ↑ ↓, Home, End and Enter on it do the same (WAI-ARIA Authoring Practices, Window splitter). The height is kept in this browser, as a part of the page's height, so that it fits another window too; the styles hold it within limits. What a tool shows taller than the rest (the body's class footer_tall) has a height of its own.
 	The tabs are one stop of Tab; ← and → go from tab to tab, Home and End to the first and the last, and Enter or Space presses the one with the focus (WAI-ARIA Authoring Practices, Tabs: activated by hand). Delete does what a tab's ✕ does.
 
 	What shows in it is not known here: Panes.js holds that, or circuit_simulator's Surfaces.js. They start this with the row's element and with what it asks for and tells them (start), and have the row drawn again after every change (layout). A tool starts Panes.js, not this. J is the tool's key: it calls toggle.
@@ -18,9 +16,8 @@ class Footer {
 
 	/////////// Variables
 
-	// Whether it is hidden; whether it is maximized, which it is only while something shows in it; and what opened in it last.
-	static hidden = false;
-	static maximized = false;
+	// Whether a person has minimized it, and has opened nothing in it since; and what opened in it last.
+	static down = false;
 	static last = null;
 	// Below 840 px there is no room beside the canvas: what stands there elsewhere opens in the footer.
 	static narrow = matchMedia("(max-width: 839px)");
@@ -34,8 +31,8 @@ class Footer {
 	// The tabs in the row now, by their ids, and the width that they had at the last layout: in another one, the tab of what shows may be out of sight.
 	static #ids = [];
 	static #width = 0;
-	// What showed when it was put down, unless that opened last, and whether it was maximized then; and whether it was open when it was hidden.
-	static #before = { id: null, maximized: false, open: false };
+	// What showed when it was minimized, unless that opened last.
+	static #before = null;
 
 	// The windows that have the height for a second line in the row.
 	static #high = matchMedia("(min-height: 521px)");
@@ -51,7 +48,7 @@ class Footer {
 		row: its element, which holds what moves the view (the class view_controls). tool: {
 			key: what the names of its settings in localStorage begin with;
 			front(): the id of what shows in it, or null;
-			open(id, maximized): shows something, over all of the page when maximized is true;
+			open(id): shows something;
 			close(): what shows goes;
 			layout(): lays the page out again, and calls this class's layout;
 			away(id): the ✕ of a tab that has one was pressed;
@@ -62,43 +59,32 @@ class Footer {
 	static start(row, tool) {
 		this.#row = row;
 		this.#tool = Object.assign({ hint: this.#title, kept_row: 0 }, tool);
-		const [edge, buttons, tabs] = [this.#make("div", "footer_edge"), this.#make("div", "footer_window"), this.#make("div", "footer_tabs")];
+		const [edge, close, tabs] = [this.#make("div", "footer_edge"), this.#make("button", "footer_close"), this.#make("div", "footer_tabs")];
 		for (const [name, value] of [["role", "separator"], ["tabindex", 0], ["aria-orientation", "horizontal"], ["aria-label", "Height of the footer"]]) edge.setAttribute(name, value);
-		buttons.setAttribute("role", "group");
-		buttons.setAttribute("aria-label", "This footer");
+		close.type = "button";
+		close.innerHTML = this.#svg("close");
+		close.setAttribute("aria-label", "Minimize");
+		close.setAttribute("aria-keyshortcuts", 'J');
+		close.addEventListener("click", () => this.#minimize());
+		this.#tool.hint(close, "Minimize", 'J');
 		tabs.setAttribute("role", "tablist");
 		tabs.setAttribute("aria-label", row.getAttribute("aria-label"));
-		const hide = this.#icon_button("Hide", "close", () => this.#hide());
-		const minimize = this.#icon_button("Minimize", "minus", () => this.toggle());
-		const maximize = this.#icon_button("Maximize", "add", () => this.#maximize());
-		const show = this.#icon_button("Show the footer", "bottom_panel", () => this.toggle());
-		show.className = "icon footer_show";
-		for (const button of [minimize, show]) button.setAttribute("aria-keyshortcuts", 'J');
-		this.#tool.hint(hide, "Hide", null);
-		this.#tool.hint(show, "Show the footer", 'J');
-		const controls = row.querySelector(".view_controls");
-		buttons.append(hide, minimize, maximize);
-		controls.append(show);
-		row.prepend(edge, buttons, tabs);
-		this.#elements = { edge: edge, buttons: buttons, hide: hide, minimize: minimize, maximize: maximize, tabs: tabs, controls: controls, show: show };
+		row.prepend(edge, close, tabs);
+		this.#elements = { edge: edge, close: close, tabs: tabs, controls: row.querySelector(".view_controls") };
 		this.#bind_edge(edge);
 		this.#bind_tabs(tabs);
-		this.hidden = this.#kept("footer") === "hidden";
-		const share = parseFloat(this.#kept("footer_height"));
-		if (share > 0 && share < 1) this.#set_share(share);
+		this.down = this.#kept("footer") === "hidden";
+		for (const name of ["footer_height", "footer_height_tall"]) {
+			const share = parseFloat(this.#kept(name));
+			if (share > 0 && share < 1) this.#set_share(name, share);
+		}
 	}
 
-	// Something opens in it because a person wants it there: the footer is there for it, and J brings back the last one.
+	// Something opens in it, and J brings back the last one.
 	static opened(id) {
 		this.last = id;
-		this.#before = { id: null, maximized: false, open: false };
-		this.#set_hidden(false);
-	}
-
-	// What a footer that is hidden has open once it is back: a document that opens may bring something that nobody asked for.
-	static later(id) {
-		this.last = id;
-		this.#before = { id: null, maximized: false, open: true };
+		this.#before = null;
+		this.#set_down(false);
 	}
 
 	// How many there are of what a tab shows, and the worst kind of them: "error", "warning" or ''.
@@ -116,41 +102,21 @@ class Footer {
 		if (label.textContent !== name) label.textContent = name;
 	}
 
-	// J, Minimize and the way back: the footer goes down to its row, or what it showed last is there again, as it was.
+	// J: the footer goes down to its row, or what it showed is there again.
 	static toggle() {
-		if (this.gone()) this.#show();
-		else if (this.#tool.front()) this.#minimize();
-		else this.#bring_back(this.#before.maximized);
+		if (this.#tool.front()) this.#minimize();
+		else this.#bring_back();
 	}
 
-	// Whether there is none: a person has hidden it, and nothing shows in it.
-	static gone() {
-		return this.hidden && !this.#tool.front();
-	}
-
-	// While it is maximized: the canvas has its room back. Whether it was.
-	static restore() {
-		if (!this.maximized) return false;
-		this.maximized = false;
-		this.#tool.layout();
-		return true;
-	}
-
-	// Another document is open: how it showed the one before does not come back.
+	// Another document is open: what showed of the one before does not come back.
 	static forget() {
-		this.#before.id = null;
-		this.#before.maximized = false;
-		this.restore();
+		this.#before = null;
 	}
 
 	// The row again. groups: its tabs, a line between two groups, each tab { id, label, panel (the id of what it opens), away (true: it has a ✕) }; front: the id of the one that shows, or null.
 	static layout(groups, front) {
-		const { edge, minimize, maximize, tabs } = this.#elements;
-		const { classList } = document.body;
-		if (!front) this.maximized = false;
-		classList.toggle("footer_open", Boolean(front));
-		classList.toggle("footer_maximized", this.maximized);
-		classList.toggle("footer_hidden", this.gone());
+		const { edge, tabs } = this.#elements;
+		document.body.classList.toggle("footer_open", Boolean(front));
 		this.#fill(groups);
 		this.#fit();
 		const width = tabs.clientWidth;
@@ -164,13 +130,10 @@ class Footer {
 			button.setAttribute("aria-selected", String(on));
 			button.tabIndex = on || (!front && id === this.#ids[0]) ? 0 : -1;
 		}
-		for (const [button, on, name, key] of [[minimize, !front, "Minimize", 'J'], [maximize, this.maximized, "Maximize", null]]) {
-			button.setAttribute("aria-pressed", String(on));
-			this.#tool.hint(button, on ? "Restore" : name, key);
-		}
-		const share = Math.round(100 * this.#share());
+		if (!front) edge.removeAttribute("aria-controls");
+		const share = front ? Math.round(100 * this.#share()) : 0;
 		edge.setAttribute("aria-valuenow", share);
-		edge.setAttribute("aria-valuetext", share + " % of the page");
+		edge.setAttribute("aria-valuetext", front ? share + " % of the page" : "Minimized");
 		this.fade(tabs);
 	}
 
@@ -191,21 +154,12 @@ class Footer {
 		return element;
 	}
 
-	static #icon_button(label, icon, press) {
-		const button = this.#make("button", '');
-		button.type = "button";
-		button.setAttribute("aria-label", label);
-		button.innerHTML = this.#svg(icon);
-		button.addEventListener("click", press);
-		return button;
-	}
-
 	static #svg(name) {
 		return `<svg class="glyph" aria-hidden="true"><use href="${this.#svg_folder}${name}.svg#svg"></use></svg>`;
 	}
 
 	static #title(button, name, key) {
-		button.title = key ? name + " (" + key + ')' : name;
+		button.title = name + " (" + key + ')';
 	}
 
 	// Puts the tabs into the row, when they are not the ones that are there, and writes their names.
@@ -249,7 +203,7 @@ class Footer {
 		button.addEventListener("click", (event) => {
 			if (event.target instanceof Element && event.target.closest(".away")) this.#tool.away(id);
 			else if (this.#tool.front() === id) this.#minimize();
-			else this.#open(id, this.#tool.front() ? this.maximized : this.#before.maximized);
+			else this.#open(id);
 		});
 		return button;
 	}
@@ -269,96 +223,56 @@ class Footer {
 		if (badge.textContent !== String(count)) badge.textContent = String(count);
 	}
 
-	// Below 840 px the tabs go under the rest of the row where one line has no room for all of them. In a low window they stay in it and scroll, as long as there is room for one and a piece of the next. While the footer is maximized or hidden its row is another one, and says nothing about that.
+	// Below 840 px the tabs go under the rest of the row where one line has no room for all of them. In a low window they stay in it and scroll, as long as there is room for one and a piece of the next.
 	static #fit() {
-		if (this.maximized || this.gone()) return;
-		const { tabs, buttons, controls } = this.#elements;
+		const { tabs, close, controls } = this.#elements;
 		const [first, last] = [tabs.firstElementChild, tabs.lastElementChild];
 		// Without the row's padding and the gaps between the three.
-		const room = this.#row.clientWidth - buttons.offsetWidth - controls.offsetWidth - 24;
+		const room = this.#row.clientWidth - close.offsetWidth - controls.offsetWidth - 24;
 		// There is none where all panes stand beside the canvas.
 		const needed = last ? last.offsetLeft + last.offsetWidth - first.offsetLeft : 0;
 		document.body.classList.toggle("tabs_under", this.narrow.matches && needed > room && (this.#high.matches || room < 120));
 	}
 
-	static #open(id, maximized) {
-		this.#set_hidden(false);
-		this.#tool.open(id, maximized);
-		if (!maximized) return;
-		this.maximized = true;
-		this.#tool.layout();
+	static #open(id) {
+		this.#set_down(false);
+		this.#tool.open(id);
 	}
 
 	static #minimize() {
-		const focused = document.activeElement;
+		const { close } = this.#elements;
 		const front = this.#tool.front();
-		this.#before = { id: front === this.last ? null : front, maximized: this.maximized, open: false };
-		this.#set_hidden(false);
+		let focused = document.activeElement;
+		// ✕ goes with what it closes: from there the keyboard goes to the tab that brings it back.
+		if (focused === close && close.matches(":focus-visible")) focused = this.#buttons.get(front);
+		this.#before = front === this.last ? null : front;
+		this.#set_down(true);
 		this.#tool.close();
 		// What closes may give the focus back to where it was before: on this row it stays.
 		if (this.#row.contains(focused)) focused.focus({ preventScroll: true });
 	}
 
-	static #hide() {
-		const by_key = this.#by_key();
-		const open = Boolean(this.#tool.front());
-		if (open) this.#minimize();
-		this.#before.open = open;
-		this.#set_hidden(true);
-		this.#tool.layout();
-		// Its button is gone with it: the keyboard is at the way back.
-		if (by_key) this.#elements.show.focus({ preventScroll: true });
-	}
-
-	// It is there again, as it was when it was hidden.
-	static #show() {
-		const by_key = this.#by_key();
-		if (this.#before.open) this.#bring_back(this.#before.maximized);
-		else {
-			this.#set_hidden(false);
-			this.#tool.layout();
-		}
-		if (!by_key) return;
-		for (const id of this.#ids) {
-			const button = this.#buttons.get(id);
-			if (button.tabIndex === 0) button.focus({ preventScroll: true });
-		}
-	}
-
-	// All the room under the header, or what it had before.
-	static #maximize() {
-		if (this.restore()) return;
-		const front = this.#tool.front();
-		if (front) this.#open(front, true);
-		else this.#bring_back(true);
-	}
-
-	// What showed when it was put down is there again, or else what opened last, or the first tab's.
-	static #bring_back(maximized) {
-		for (const id of [this.#before.id, this.last, this.#ids[0]]) {
+	// What showed when it was minimized is there again, or else what opened last, or the first tab's.
+	static #bring_back() {
+		for (const id of [this.#before, this.last, this.#ids[0]]) {
 			if (!this.#ids.includes(id)) continue;
-			this.#open(id, maximized);
+			this.#open(id);
 			return;
 		}
 	}
 
-	// Whether a button of the row that has the focus got it from the keyboard: it was pressed with it.
-	static #by_key() {
-		const { activeElement } = document;
-		return this.#row.contains(activeElement) && activeElement.matches(":focus-visible");
+	// The word that this browser keeps is from when a footer could be hidden: whoever had hidden it has it minimized.
+	static #set_down(down) {
+		if (this.down === down) return;
+		this.down = down;
+		this.#keep("footer", down ? "hidden" : null);
 	}
 
-	static #set_hidden(hidden) {
-		if (this.hidden === hidden) return;
-		this.hidden = hidden;
-		this.#keep("footer", hidden ? "hidden" : null);
-	}
-
-	// How high what is open is, and the room of all the panes, from the header's top to the page's lower edge, in CSS pixels.
+	// How high what is open is, the least that the styles give it, and the room of all the panes, from the header's top to the page's lower edge, in CSS pixels.
 	static #heights() {
-		const { paddingTop, paddingBottom } = getComputedStyle(document.body);
-		const bottom = document.body.clientHeight - parseFloat(paddingBottom);
-		return { open: bottom - this.#row.getBoundingClientRect().bottom, page: bottom - parseFloat(paddingTop) };
+		const style = getComputedStyle(document.body);
+		const bottom = document.body.clientHeight - parseFloat(style.paddingBottom);
+		return { open: bottom - this.#row.getBoundingClientRect().bottom, least: parseFloat(style.getPropertyValue("--least")), page: bottom - parseFloat(style.paddingTop) };
 	}
 
 	// The part of the page that what is open has now, and with kept_row the row, as it is kept.
@@ -367,17 +281,34 @@ class Footer {
 		return (open + this.#tool.kept_row) / page;
 	}
 
-	static #set_share(share) {
-		document.body.style.setProperty("--open", `calc(${100 * share}% - ${this.#tool.kept_row}px)`);
+	// name: that of the height in the styles.
+	static #set_share(name, share) {
+		document.body.style.setProperty("--" + name, `calc(${100 * share}% - ${this.#tool.kept_row}px)`);
 	}
 
-	// Gives what is open a height, as far as the page's styles let it. What they made of it is what counts from then on.
-	static #resize(open) {
-		this.#set_share((open + this.#tool.kept_row) / this.#heights().page);
-		this.#tool.layout();
-		const share = this.#share();
-		this.#set_share(share);
-		return share;
+	// Moves the top edge to where what is open would be so high, as far as the page's styles let it. Under half of the least that they give it, the footer is minimized, and from there up again what it showed is back.
+	static #move(open) {
+		const { least, page } = this.#heights();
+		const front = this.#tool.front();
+		if (open < least / 2) {
+			if (front) this.#minimize();
+			return;
+		}
+		this.#set_share("footer_dragged", (open + this.#tool.kept_row) / page);
+		if (front) this.#tool.layout();
+		else this.#bring_back();
+	}
+
+	// The top edge is let go. What is open keeps the height that the page's styles made of it; what is minimized has the one from before once it is back.
+	static #settle() {
+		const { style, classList } = document.body;
+		if (this.#tool.front() && style.getPropertyValue("--footer_dragged")) {
+			const name = classList.contains("footer_tall") ? "footer_height_tall" : "footer_height";
+			const share = this.#share();
+			this.#set_share(name, share);
+			this.#keep(name, share.toFixed(4));
+		}
+		style.removeProperty("--footer_dragged");
 	}
 
 	// The top edge: a press moves it with the pointer, and its keys move it (see the header).
@@ -388,26 +319,30 @@ class Footer {
 			// Neither the focus nor a selection of text.
 			event.preventDefault();
 			edge.setPointerCapture(event.pointerId);
-			drag = { pointer: event.pointerId, from: event.clientY + this.#heights().open, share: null };
+			drag = { pointer: event.pointerId, from: event.clientY + this.#heights().open };
 			document.body.classList.add("footer_dragged");
 		});
 		edge.addEventListener("pointermove", (event) => {
-			// A key may close what is open while it is dragged.
-			if (drag && event.pointerId === drag.pointer && this.#tool.front()) drag.share = this.#resize(drag.from - event.clientY);
+			if (drag && event.pointerId === drag.pointer) this.#move(drag.from - event.clientY);
 		});
 		edge.addEventListener("lostpointercapture", () => {
 			if (!drag) return;
-			if (drag.share !== null) this.#keep("footer_height", drag.share.toFixed(4));
 			drag = null;
 			document.body.classList.remove("footer_dragged");
+			this.#settle();
 		});
 		edge.addEventListener("keydown", (event) => {
-			const { open, page } = this.#heights();
-			const to = { ArrowUp: open + this.#step, ArrowDown: open - this.#step, Home: 0, End: page }[event.key];
-			if (to === undefined) return;
+			const { open, least, page } = this.#heights();
+			// ↑ opens a minimized footer at the least height, and ↓ minimizes it from there.
+			const to = { ArrowUp: Math.max(open + this.#step, least), ArrowDown: open > least + 1 ? open - this.#step : 0, Home: 0, End: page }[event.key];
+			if (event.key === "Enter") this.toggle();
+			else if (to === undefined) return;
+			else {
+				this.#move(to);
+				this.#settle();
+			}
 			event.preventDefault();
 			event.stopPropagation();
-			this.#keep("footer_height", this.#resize(to).toFixed(4));
 		});
 	}
 

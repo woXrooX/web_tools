@@ -202,8 +202,6 @@ class Editor {
 			App.notify("Notes go on the schematic. Show it first.");
 			return;
 		}
-		// It works on the boards.
-		Footer.restore();
 		if (this.#drawing) this.#finish_drawing();
 		// After placing from the keyboard its cursor is where the last outline waited.
 		if (this.#key_ghost) this.#key_cursor = this.#key_ghost.slice();
@@ -2231,11 +2229,6 @@ class Editor {
 		// An open dialog (validation, keys and gestures) keeps its keys: Delete there must not delete parts.
 		if (dialog) return;
 		if (Viewing.on && !Viewing.takes(event, key)) return;
-		if (Footer.maximized && !Keys.covered(key, command)) {
-			// Nor what the browser does with it: a bookmark.
-			if (command && key === 'd') event.preventDefault();
-			return;
-		}
 		if (command && key === 'z') {
 			event.preventDefault();
 			if (event.shiftKey) this.redo();
@@ -2334,8 +2327,8 @@ class Editor {
 			return;
 		}
 		if (key === "escape") {
-			// First it takes a message with a button away, gives the boards their room back from the footer, and comes back from a panel that the keyboard went into.
-			if (App.close_toast() || Footer.restore() || Focus.back()) return;
+			// First it takes a message with a button away, and comes back from a panel that the keyboard went into.
+			if (App.close_toast() || Focus.back()) return;
 			this.#input.stop();
 			if (this.#action) this.#cancel_action();
 			if (Builder.key_escape()) return;
@@ -2437,8 +2430,6 @@ class Editor {
 		}
 		const tools = { v: "select", h: "pan", w: "wire", p: "probe", m: "measure", t: "note" };
 		if (!tools[key]) return;
-		// Before the focus, which a board that the footer covers cannot take.
-		Footer.restore();
 		Focus.board();
 		this.set_tool(tools[key]);
 	}

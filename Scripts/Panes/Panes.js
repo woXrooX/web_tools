@@ -1,24 +1,24 @@
 /*
-	web_tools: the panes of a tool with a canvas (AGENTS.md, Design): the header; under it the tools and what stands at the left, the canvas, and what stands at the right; then the footer. This says which of them show, and where. styles/panes.css lays them out, and Footer.js has the buttons of the footer and its height.
+	web_tools: the panes of a tool with a canvas (AGENTS.md, Design): the header; under it the tools and what stands at the left, the canvas, and what stands at the right; then the footer. This says which of them show, and where. styles/panes.css lays them out, and Footer.js has the footer's ✕, its tabs and its height.
 
 	A pane at the left or the right stands beside the canvas, until its button in the header or its own ✕ hides it. Below 840 px there is no room for it there, and it is a tab of the footer, as all other panes are at any width. In the footer one pane is open at a time, or none.
 	circuit_simulator has its own class for this, Surfaces, as what opens there is made anew each time, several in one place. It shares the styles and the footer.
 
 	A page with panes has, in this order, those that it needs:
-		<link rel="stylesheet" href="../../styles/panes.css?v=1"> after core.css;
+		<link rel="stylesheet" href="../../styles/panes.css?v=3"> after core.css;
 		<body class="loading">, until the tool is ready;
 		<header class="pane bar top_bar">: buttons, with <span class="space"></span> before those at the right. Those that a phone has in ⋯, as its header has no room for them, are in a <div class="header_actions"> before the button of ⋯, each with the class menu_row, an icon and a word;
 		<div class="notice" role="alert" hidden>: what has to be seen for as long as it is so;
 		<section class="pane tool_rail" aria-label="Tools"><div class="bar tools">: a button with an icon each;
 		<section class="pane left_pane" id="…" aria-label="…">, and after the canvas the same with right_pane: a <div class="pane_head"> with an h2 and a <button class="pane_hide">, and a <div class="pane_body">;
 		<main class="viewport" id="viewport">: the canvas;
-		<section class="pane bar footer_row" aria-label="Footer"><div class="view_controls" role="group" aria-label="View">: what moves the view. Its other buttons and the tabs come from Footer.js;
+		<section class="pane bar footer_row" aria-label="Footer"><div class="view_controls" role="group" aria-label="View">: what moves the view. Its ✕, the tabs and the edge that drags its height come from Footer.js;
 		<section class="pane footer_pane" id="…" aria-label="…" hidden>: each of the others. Its aria-label is the name on its tab, as is that of a pane beside the canvas;
-		<section class="menu" id="…" aria-label="…" hidden>: menus, with the class menu_row for each thing in them, and rule for a line between two groups. That of ⋯ has the class more_menu too;
+		<section class="menu" id="…" aria-label="…" popover>: menus, with the class menu_row for each thing in them, and rule for a line between two groups. The button that opens one names it with popovertarget="…". One that opens from a row of another menu is in that one, right after the row, which ends with a second icon, chevron_right: both stay open, side by side (AGENTS.md, Design). That of ⋯ has the class more_menu too;
 		<div class="toast" role="status" hidden>: a short message;
-		<script src="../../Scripts/Panes/Footer.js?v=1"></script>, then this file and the tool's own script, which calls Panes.start().
+		<script src="../../Scripts/Panes/Footer.js?v=2"></script>, then this file and the tool's own script, which calls Panes.start().
 	The canvas gets another place and size with each pane that opens. A tool keeps what it shows where it is in the window, and draws at once in a ResizeObserver, as a canvas is blank after it was resized.
-	J is the footer's key in every tool: Footer.toggle(). Escape closes a menu first (close_menu), then brings back the canvas (Footer.restore), and only then does what it does there.
+	J is the footer's key in every tool: Footer.toggle(). Escape closes a menu first, and only once none is open does the tool hear of it.
 
 	A browser keeps a file for ten minutes and longer without asking for it again, but not the page. The number after ?v= makes it ask: whoever changes panes.css or one of the two scripts raises it, in every page that loads them with one.
 */
@@ -36,8 +36,6 @@ class Panes {
 	static #open = null;
 	// Whether the panes at the left and the right are in the footer. The window's resize event comes before Footer.narrow tells of its change, and until then they are where they were.
 	static #narrow = false;
-	// The open menu: { menu, button (what it opened from), back (what the focus goes back to), by_key (whether it was opened with a key) }, or null.
-	static #menu = null;
 
 
 	/////////// APIs
@@ -60,13 +58,8 @@ class Panes {
 		Footer.start(this.#row, { key: key, front: () => this.#open, open: (id) => this.open(id), close: () => this.#close(), layout: () => this.#layout() });
 		if (this.#tools) this.#tools.addEventListener("scroll", () => Footer.fade(this.#tools), { passive: true });
 		Footer.narrow.addEventListener("change", () => this.#place());
-		window.addEventListener("resize", () => {
-			this.#show();
-			if (this.#menu) this.#put_menu();
-		});
-		document.addEventListener("pointerdown", ({ target }) => {
-			if (this.#menu && !this.#menu.menu.contains(target) && !this.#menu.button.contains(target)) this.close_menu();
-		}, true);
+		window.addEventListener("resize", () => this.#show());
+		this.#bind_menus();
 		this.#bind_actions();
 		this.#place();
 	}
@@ -75,7 +68,6 @@ class Panes {
 	static open(id) {
 		const item = this.#item(id);
 		if (this.#beside(item)) {
-			Footer.restore();
 			this.#hide(item, false);
 			return;
 		}
@@ -93,48 +85,6 @@ class Panes {
 		return !this.#item(id).pane.hidden;
 	}
 
-	// A button for a menu: a press opens it, once fill() has filled it where it needs that, and the next one closes it. So does what is chosen in it: a button or a link.
-	static add_menu(menu, button, fill = () => {}) {
-		button.addEventListener("click", () => {
-			if (!menu.hidden) {
-				this.close_menu();
-				return;
-			}
-			fill();
-			this.open_menu(menu, button);
-		});
-		// What was chosen may have opened another menu in its place.
-		menu.addEventListener("click", ({ target }) => {
-			if (!menu.hidden && target.closest("button, a")) this.close_menu();
-		});
-	}
-
-	/*
-		A menu opens under its button, over the panes. A press outside it closes it, and so does another menu, or the tool on Escape (close_menu). One that was opened with a key has the focus while it is open, and its button gets it back.
-	*/
-	static open_menu(menu, button) {
-		const by_key = button.matches(":focus-visible");
-		// A button in a menu is gone with it: then the menu is where that one was, and the focus goes back to what that one opened from.
-		const back = this.#menu && this.#menu.menu.contains(button) ? this.#menu.back : button;
-		this.close_menu();
-		menu.hidden = false;
-		button.setAttribute("aria-expanded", "true");
-		this.#menu = { menu: menu, button: button, back: back, by_key: by_key };
-		this.#put_menu();
-		if (by_key) menu.querySelector("button, input, a").focus();
-	}
-
-	// Whether one was open.
-	static close_menu() {
-		if (!this.#menu) return false;
-		const { menu, button, back, by_key } = this.#menu;
-		this.#menu = null;
-		button.setAttribute("aria-expanded", "false");
-		if (by_key && menu.contains(document.activeElement)) back.focus();
-		menu.hidden = true;
-		return true;
-	}
-
 
 	/////////// Helpers
 
@@ -144,12 +94,66 @@ class Panes {
 		return null;
 	}
 
-	// Under what it opened from, as far as the window has room for it there.
-	static #put_menu() {
-		const { menu, back } = this.#menu;
-		const edge = parseFloat(getComputedStyle(document.body).paddingLeft);
-		const left = Math.min(back.getBoundingClientRect().left, window.innerWidth - menu.offsetWidth - edge);
-		menu.style.left = Math.max(edge, left) + "px";
+	/*
+		The menus are popovers. The browser opens and closes them, by their buttons, a press outside, and Escape, which closes the newest one; and it leaves a menu open when another one opens from it. What is left to do: their places, that a choice closes all of them, and the focus.
+	*/
+	static #bind_menus() {
+		// This is called before the browser paints what has got another size: a menu that opens, or the page with its window.
+		const sizes = new ResizeObserver(() => this.#put_menus());
+		sizes.observe(document.body);
+		for (const button of document.querySelectorAll("[popovertarget]")) {
+			const menu = button.popoverTargetElement;
+			sizes.observe(menu);
+			menu.addEventListener("click", ({ target }) => {
+				const chosen = target.closest("button, a");
+				if (chosen && !chosen.popoverTargetElement) menu.hidePopover();
+			});
+			// A menu that was opened with a key takes the focus.
+			menu.addEventListener("toggle", ({ newState }) => {
+				if (newState === "open" && button.matches(":focus-visible")) menu.querySelector("button, input, a").focus();
+			});
+			// The browser gives it back to the button of the first menu, but not to a row.
+			menu.addEventListener("beforetoggle", ({ newState }) => {
+				if (newState === "closed" && button.closest(".menu") && menu.contains(document.activeElement)) button.focus();
+			});
+		}
+		// A canvas takes a finger's press for itself, and the browser doesn't close a menu by it then.
+		document.addEventListener("pointerdown", ({ target }) => {
+			if (target.closest(".menu, [popovertarget]")) return;
+			for (const menu of document.querySelectorAll(".menu:popover-open")) menu.hidePopover();
+		}, true);
+		// While a menu is open, Escape is not for the tool.
+		document.addEventListener("keydown", (event) => {
+			if (event.key === "Escape" && document.querySelector(".menu:popover-open")) event.stopPropagation();
+		}, true);
+	}
+
+	// Each open menu is under its button, as far as the window has room for it there. One that opens from a row of another is beside that one, level with the row; without room for both, as on a phone, it is under the row.
+	static #put_menus() {
+		const page = getComputedStyle(document.body);
+		const edge = parseFloat(page.paddingLeft);
+		const gap = parseFloat(page.getPropertyValue("--pane_gap"));
+		for (const button of document.querySelectorAll("[popovertarget]")) {
+			const menu = button.popoverTargetElement;
+			if (!menu.matches(":popover-open")) continue;
+			const row = button.getBoundingClientRect();
+			const from = button.closest(".menu");
+			// The furthest right and down that all of it is in the window.
+			const [last_left, last_top] = [window.innerWidth - edge - menu.offsetWidth, window.innerHeight - edge - menu.offsetHeight];
+			let { left, top } = row;
+			if (from) {
+				const beside = from.getBoundingClientRect();
+				left = beside.right + gap;
+				if (left > last_left) left = beside.left - gap - menu.offsetWidth;
+				if (left < edge) {
+					left = beside.left;
+					top = row.bottom + gap;
+				}
+			}
+			menu.style.left = Math.max(edge, Math.min(left, last_left)) + "px";
+			// Under the header, all have the same place, which panes.css has.
+			menu.style.top = from ? Math.max(edge, Math.min(top, last_top)) + "px" : '';
+		}
 	}
 
 	// Whether a pane stands beside the canvas now.
@@ -164,10 +168,7 @@ class Panes {
 			pane.setAttribute("role", "tabpanel");
 			return;
 		}
-		button.addEventListener("click", () => {
-			if (item.hidden || Footer.maximized) this.open(pane.id);
-			else this.#hide(item, true);
-		});
+		button.addEventListener("click", () => this.#hide(item, !item.hidden));
 		pane.querySelector(".pane_hide").addEventListener("click", () => this.#hide(item, true));
 		item.next = pane.nextElementSibling;
 	}
@@ -180,7 +181,6 @@ class Panes {
 		const next = actions.nextElementSibling;
 		const phone = matchMedia("(max-width: 559px)");
 		const place = () => {
-			this.close_menu();
 			if (phone.matches) menu.prepend(actions);
 			else next.before(actions);
 		};
@@ -230,7 +230,6 @@ class Panes {
 		const { matches: narrow } = Footer.narrow;
 		const focused = document.activeElement;
 		this.#narrow = narrow;
-		this.close_menu();
 		for (const { pane, side, next } of this.#panes) {
 			if (!side) continue;
 			const has_focus = pane.contains(focused);

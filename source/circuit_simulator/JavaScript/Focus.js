@@ -72,10 +72,9 @@ class Focus {
 		if (anywhere) this.#bind_switch(anywhere);
 	}
 
-	// The board of the view in use takes the focus, or, while the footer covers the boards, what shows in it. A key that acts on the board brings it there too (Editor.js), from a panel or a button: the Enter that follows is then for the board.
+	// The board of the view in use takes the focus. A key that acts on the board brings it there too (Editor.js), from a panel or a button: the Enter that follows is then for the board.
 	static board() {
-		if (Footer.maximized) Surfaces.focus(Surfaces.front());
-		else this.#boards[Views.active === "schematic" ? 0 : 1].focus({ preventScroll: true });
+		this.#boards[Views.active === "schematic" ? 0 : 1].focus({ preventScroll: true });
 	}
 
 	// Whether a board has the focus.
@@ -148,9 +147,8 @@ class Focus {
 
 	/////////// Helpers
 
-	// Not what the footer covers while it is maximized, which is still laid out.
 	static #shows(element) {
-		return element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
+		return element.getClientRects().length > 0;
 	}
 
 	// A bar as one of F6's stops, when what it is entered by is there and has a control that can take the focus.

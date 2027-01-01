@@ -17,7 +17,7 @@
 	opens because of the board, as the selection's panel, leaves the focus where it is, so the board's keys keep working; E and F6 go into it (roadmap step 9.7, Focus.js).
 	Room. The panes take theirs from the boards, which keep what they show where it is in the window (Views.resize), so a pane that opens covers a part of it and moves nothing. A surface of the left place may ask for a width of
 	its own; beside the parts, which go again as soon as one is chosen, the right pane is away while the boards would be left with too little. In the footer every surface has the same height, the one that a person dragged
-	it to; the parts, below 840 px, have a taller one of their own (definition.tall). A maximized footer lies over the boards and what is beside them: what opens there gives them their room back.
+	it to; the parts, below 840 px, have a taller one of their own, which is dragged too (definition.tall).
 	What still lies over the boards (insets): the status pill and the path that says which block one is in, with the way out of it (step 6.1). Fit, auto-pan and the boards' own labels keep off them (Views.free_area).
 	Hints: a control whose icon stands alone (data-hint) shows its name and key in a bubble on hover, on focus from the keyboard, and on a long press of a finger, which then does not press it.
 	Nothing here moves: surfaces appear and go at once (the roadmap's "motion only where physics moves").
@@ -44,9 +44,9 @@ class Surfaces {
 	static #svg = null;
 	static #hint = { target: null, timer: 0, press: null };
 
-	// Widths of the boards' pane, in CSS pixels: less than the first beside the parts, and the right pane is away; less than these, and the view controls, where they are over the boards, leave out what they can: in the page that only shows a circuit, and in the tool while its footer is hidden, below 600 px and from there on.
+	// Widths of the boards' pane, in CSS pixels: less than the first beside the parts, and the right pane is away; less than the second in the page that only shows a circuit, and the view controls, which are over the boards there, leave out what they can.
 	static #least = 240;
-	static #tight_below = { viewing: 340, compact: 300, wide: 440 };
+	static #tight_below = 340;
 	static #widths = { left: 340, right: 320 };
 	static #menus = new Set(["top_left", "top_right", "under_run"]);
 	static #sheet_places = new Set(["left", "right", "bottom"]);
@@ -117,7 +117,6 @@ class Surfaces {
 		}
 		if (options.opener) entry.opener = options.opener;
 		if (definition.place === "bottom") Tabs.opened(id);
-		else if (!behind && !this.#menus.has(definition.place) && !this.#in_footer(definition.place)) Footer.maximized = false;
 		this.#render(entry);
 		if (this.#sheet_places.has(definition.place) && !behind) {
 			this.#active = id;
@@ -191,13 +190,11 @@ class Surfaces {
 		return entry ? window.innerHeight - entry.element.getBoundingClientRect().top : 0;
 	}
 
-	// Below 840 px, brings an open surface to the front in the footer; from 840 px every open one shows, once the footer is not over it.
+	// Below 840 px, brings an open surface to the front in the footer; from 840 px every open one shows.
 	static show(id) {
-		const entry = this.#entry(id);
-		if (!entry) return;
+		if (!this.is_open(id)) return;
 		this.#active = id;
 		this.#away = false;
-		if (!this.#in_footer(entry.definition.place)) Footer.maximized = false;
 		this.layout();
 	}
 
@@ -317,7 +314,7 @@ class Surfaces {
 		// The parts are chosen in a moment: until then what is selected may make room (see the header).
 		const left = this.#entry(this.in_place("left"));
 		if (!this.narrow && left && left.definition.escape && this.in_place("right") && board.clientWidth < this.#least) places.right.hidden = true;
-		page.toggle("tight", board.clientWidth < this.#tight_below[Viewing.on ? "viewing" : this.compact ? "compact" : "wide"]);
+		page.toggle("tight", Viewing.on && board.clientWidth < this.#tight_below);
 		Footer.fade(tools);
 		const box = board.getBoundingClientRect();
 		const root = document.documentElement.style;

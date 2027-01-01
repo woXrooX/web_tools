@@ -1,12 +1,10 @@
 /*
-	circuit_simulator: which tabs the footer has, and what they open (the owner's layout, 2026-12-28; Roadmap.md, step 2.7). The footer itself is that of every tool with a canvas (Scripts/Panes/Footer.js): its row with the buttons of a window, how it is hidden, minimized and maximized, its
-	height and its keys.
+	circuit_simulator: which tabs the footer has, and what they open (the owner's layout, 2026-12-28; Roadmap.md, step 2.7). The footer itself is that of every tool with a canvas (Scripts/Panes/Footer.js): its row with ✕ and the edge that drags its height, how it is minimized, and its keys.
 
 	Each tool of the circuit has a tab: the scope, the sweep, the debugger, the memory, the program, the microcode, the levels, the clock speed, the script and the problems, whose tab says how many there are, in the colour of the worst of them.
 	What belongs to something that is selected (Explain it, Measure it and Test it in its panel) has a tab at the end from when it opens until its ✕ is pressed or another circuit opens.
-	Below 840 px there are no panes beside the boards: what opens at the left and at the right opens in the footer, with a tab before the tools' for as long as it is open, also while the footer is hidden.
-	Whatever a person does to open a tool shows the footer: a new probe, the status pill, a button in the panel (opened). A circuit that opens does not (offer).
-	Whatever shows something on the boards takes a maximized footer back first (Footer.restore): a selection, a tool, another view or circuit, or what opens beside them. The other keys of the boards do nothing meanwhile (Keys.covered).
+	Below 840 px there are no panes beside the boards: what opens at the left and at the right opens in the footer, with a tab before the tools' for as long as it is open.
+	Whatever a person does to open a tool opens the footer: a new probe, the status pill, a button in the panel (opened). A circuit that opens does not, where a person has minimized it (offer).
 
 	Surfaces.js holds what is open, and has the tabs drawn again after each change (layout). The page that only shows a circuit (Viewing.js) has no footer, and does not start this.
 */
@@ -33,23 +31,14 @@ class Tabs {
 			// The height that a browser has kept is that of the row and the tool together.
 			kept_row: 44,
 			front: () => Surfaces.front(),
-			open: (id, maximized) => this.#show(id, maximized),
+			open: (id) => this.#show(id),
 			close: () => Surfaces.put_away(),
-			layout: () => {
-				Surfaces.layout();
-				// A board that is covered takes no keys.
-				Focus.follow();
-			},
+			layout: () => Surfaces.layout(),
 			away: (id) => this.#take_away(id),
 			hint: (button, name, key) => {
-				button.dataset.hint = key ? name + " · " + key : name;
+				button.dataset.hint = name + " · " + key;
 			}
 		});
-		// Over the boards there is room for a word beside the way back to a hidden footer, and its name has that word in it (WCAG 2.2, 2.5.3).
-		const show = row.querySelector(".footer_show");
-		show.classList.remove("icon");
-		show.setAttribute("aria-label", "Show the tools of the circuit");
-		show.insertAdjacentHTML("beforeend", "<span class=\"label\">Tools</span>");
 	}
 
 	// A surface of the bottom place opens (Surfaces.open).
@@ -58,13 +47,13 @@ class Tabs {
 		if (this.#extras.has(id) && !this.#kept.includes(id)) this.#kept.push(id);
 	}
 
-	// The tool that a circuit brings by itself as it opens (App.js): a footer that a person has hidden stays so, and shows it once it is asked for.
+	// The tool that a circuit brings by itself as it opens (App.js): a footer that a person has minimized stays so, and J brings that tool.
 	static offer(id) {
-		if (Footer.hidden) Footer.later(id);
+		if (Footer.down) Footer.last = id;
 		else Surfaces.open(id);
 	}
 
-	// Another circuit opens: what belonged to something in the one before has no tab any more, and the boards show.
+	// Another circuit opens: what belonged to something in the one before has no tab any more.
 	static forget() {
 		this.#kept = [];
 		if (this.#extras.has(Footer.last)) Footer.last = "scope";
@@ -98,9 +87,7 @@ class Tabs {
 	}
 
 	// Shows a tool, or what else is open behind its tab.
-	static #show(id, maximized) {
-		// The parts beside the boards would be covered, and Escape would close them first.
-		if (maximized && !Surfaces.narrow) Surfaces.close_transient();
+	static #show(id) {
 		if (Surfaces.is_open(id)) Surfaces.show(id);
 		else this.#open(id);
 	}

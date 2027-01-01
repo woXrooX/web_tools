@@ -80,9 +80,9 @@ class FakePage {
 	/////////// APIs
 
 	/*
-		protocol, "https:" and the like; now, the clock's time in milliseconds; date, when the page is from; server, the date that the server says of it, or null where it does not answer; search, what is after the page's address; storage, what the browser keeps for the page, by its keys, or null where it keeps nothing.
+		protocol, "https:" and the like; now, the clock's time in milliseconds; date, when the page is from; server, the date that the server says of it, or null where it does not answer; search, what is after the page's address.
 	*/
-	constructor({ protocol = "https:", now = 1000, date = "12/28/2026 13:05:00", server = null, search = '', state = null, storage = {}, width = 1440, height = 900, files = ["JavaScript/First.js", "JavaScript/Second.js", "JavaScript/Third.js"] } = {}) {
+	constructor({ protocol = "https:", now = 1000, date = "12/28/2026 13:05:00", server = null, search = '', state = null, width = 1440, height = 900, files = ["JavaScript/First.js", "JavaScript/Second.js", "JavaScript/Third.js"] } = {}) {
 		this.#date = date;
 		this.server = server;
 		this.history.state = state;
@@ -133,10 +133,6 @@ class FakePage {
 				return page.history.state;
 			}, replaceState: (given) => {
 				page.history.state = given;
-			} },
-			localStorage: { getItem: (key) => {
-				if (!storage) throw new Error("not allowed");
-				return storage[key] ?? null;
 			} },
 			console: { error: () => {} },
 			fetch: (address, options = {}) => this.#fetch(address, options),
@@ -300,21 +296,18 @@ function tests(lookup) {
 				checks.push(same("From a file", disk.addresses()[0], "JavaScript/First.js"), same("From a file: started", disk.starts, 1), same("From a file: requests", disk.requests.length, 0));
 
 				// The panes that the page has at its size, before anything has loaded.
-				const hidden = { "web_tools.circuit_simulator.footer": "hidden" };
 				for (const [words, given, wanted] of [
 					["1440 px", { width: 1440 }, ''],
 					["820 px", { width: 820 }, "narrow tabs_under"],
 					["390 px", { width: 390 }, "narrow compact tabs_under"],
 					["390 px, and 400 px high", { width: 390, height: 400 }, "narrow compact"],
-					["In a frame", { search: "?embed" }, "viewing footer_hidden"],
-					["In a frame, 390 px", { search: "?embed", width: 390 }, "narrow compact viewing footer_hidden"],
-					["Its footer was hidden", { storage: hidden }, "footer_hidden"],
-					["Nothing may be kept", { storage: null }, '']
+					["In a frame", { search: "?embed" }, "viewing"],
+					["In a frame, 390 px", { search: "?embed", width: 390 }, "narrow compact viewing"]
 				]) {
 					const sized = new FakePage(given);
 					sized.loading.begin();
 					const found = [];
-					for (const name of ["narrow", "compact", "tabs_under", "viewing", "footer_hidden"])
+					for (const name of ["narrow", "compact", "tabs_under", "viewing"])
 						if (sized.classes.contains(name)) found.push(name);
 					checks.push(same(words, found.join(' ') || "wide", wanted || "wide"));
 				}

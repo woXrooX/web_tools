@@ -14,7 +14,7 @@
 <meta name="theme-color" content="#0e0f12">
 
 <link rel="stylesheet" href="../../styles/core.css">
-<link rel="stylesheet" href="../../styles/panes.css?v=1">
+<link rel="stylesheet" href="../../styles/panes.css?v=3">
 <style>
 	/* The page is split into panes, as that of every tool with a canvas (AGENTS.md, Design): styles/panes.css lays them out. This is what is in them. */
 
@@ -100,7 +100,6 @@
 		cursor: ew-resize !important;
 	}
 
-	body.footer_maximized .splitter,
 	body.loading .splitter {
 		visibility: hidden;
 	}
@@ -488,11 +487,7 @@
 		pointer-events: none;
 	}
 
-	/* What moves the view is there while the footer is hidden, and a narrow window has no room for it. */
-	body.footer_hidden .hint {
-		display: none;
-	}
-
+	/* A narrow window has no room for it. */
 	@media (max-width: 839px) {
 		.hint {
 			display: none;
@@ -561,9 +556,13 @@
 	<div class="header_actions">
 		<button type="button" class="menu_row" id="open_button" title="Open .sql files"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open</button>
 		<button type="button" class="menu_row" id="layout_button" title="Discard manual positions and arrange every table again"><svg class="glyph" aria-hidden="true"><use href="../../SVG/flowchart.svg#svg"></use></svg>Auto layout</button>
-		<button type="button" class="menu_row" id="export_button" aria-expanded="false" aria-controls="export_menu" title="Export the whole diagram"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export</button>
+		<button type="button" class="menu_row" id="export_button" popovertarget="export_menu" title="Export the whole diagram"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export<svg class="glyph" aria-hidden="true"><use href="../../SVG/chevron_right.svg#svg"></use></svg></button>
+		<section class="menu" id="export_menu" aria-label="Export" popover>
+			<button type="button" class="menu_row" id="export_png">Export PNG</button>
+			<button type="button" class="menu_row" id="export_svg">Export SVG</button>
+		</section>
 	</div>
-	<button type="button" class="icon" id="menu_button" aria-label="More" aria-expanded="false" aria-controls="main_menu" title="More"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
+	<button type="button" class="icon" id="menu_button" aria-label="More" popovertarget="main_menu" title="More"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
 </header>
 <input type="file" id="file_input" accept=".sql,.txt,.ddl,.psql,text/plain,application/sql" multiple hidden>
 
@@ -619,12 +618,7 @@
 	<p class="no_problems">No problems. What is wrong with the SQL, or worth knowing about it, shows here.</p>
 </section>
 
-<section class="menu" id="export_menu" aria-label="Export" hidden>
-	<button type="button" class="menu_row" id="export_png">Export PNG</button>
-	<button type="button" class="menu_row" id="export_svg">Export SVG</button>
-</section>
-
-<section class="menu more_menu" id="main_menu" aria-label="More" hidden>
+<section class="menu more_menu" id="main_menu" aria-label="More" popover>
 	<div class="rule"></div>
 	<button type="button" class="menu_row" id="example_button"><svg class="glyph" aria-hidden="true"><use href="../../SVG/idea.svg#svg"></use></svg>Load example</button>
 	<div class="rule"></div>
@@ -636,14 +630,14 @@
 	<button type="button" id="toast_undo">Undo</button>
 </div>
 
-<script src="../../Scripts/Panes/Footer.js?v=1"></script>
-<script src="../../Scripts/Panes/Panes.js?v=1"></script>
+<script src="../../Scripts/Panes/Footer.js?v=2"></script>
+<script src="../../Scripts/Panes/Panes.js?v=3"></script>
 <script>
 	/*
 		PROTOCOL: ERD_generator
 		Read /AGENTS.md first. This block adds the rules specific to this tool.
 		Update it in the same change whenever any of it stops being true.
-		Outside this script: /styles/panes.css with /Scripts/Panes, the layout in panes of every tool with a canvas (the panes, the footer that is used like a window, the menus); /SVG, the site's SVG library. What is improved there is improved in the other tools too.
+		Outside this script: /styles/panes.css with /Scripts/Panes, the layout in panes of every tool with a canvas (the panes, the footer, the menus); /SVG, the site's SVG library. What is improved there is improved in the other tools too.
 
 		MAP (this script, in order)
 		tokenizer to schema model: SQL as words with their places; what a table, a key and a problem are
@@ -665,21 +659,23 @@
 		Places in a text are counted with plain line ends, as the text field has them. What comes from a file or the storage goes through clean_text().
 		An undo takes back its own action, and nothing that was typed since.
 		An export reads places and sizes from the rendered tables. A change to the styles of what is in .entity changes it.
-		The diagram stays where it is in the window when a pane comes, goes or gets another size (measure_viewport). Nobody sees it while the footer is maximized: what shows something on it calls Footer.restore() first.
+		The diagram stays where it is in the window when a pane comes, goes or gets another size (measure_viewport).
 
 		MANUAL TESTS before finishing
-		The panes, at 1440 × 900, 1180 × 820, 820 × 1180, 390 × 844 and 667 × 375: the SQL hidden and back; Problems; the footer minimized, maximized and hidden, by its buttons, J and Escape; its edge and the SQL's dragged with the mouse, a finger and the arrows. The diagram never moves in the window. The window made narrower and wider while something is typed. A reload keeps what is hidden and how large the panes are.
-		A press on a problem, and two on a table, open its line in the SQL: with the SQL hidden, in a narrow window, and from a maximized footer.
+		The panes, at 1440 × 900, 1180 × 820, 820 × 1180, 390 × 844 and 667 × 375: the SQL hidden and back; Problems; the footer minimized by ✕, J, the tab that shows and its edge, and open again by J, a tab and its edge; that edge and the SQL's dragged with the mouse, a finger and the arrows. The diagram never moves in the window. The window made narrower and wider while something is typed. A reload keeps what is hidden and how large the panes are.
+		The menus, at 1440 × 900 and 390 × 844, with the mouse, a finger and the keyboard: Export from the header, and on the phone from ⋯, which stays open.
+		A press on a problem, and two on a table, open its line in the SQL: with the SQL hidden, and in a narrow window.
 		Files: dropped anywhere on the page, two of one name, some twenty; renamed and removed, with Undo. A reload. Two tabs with this page, typing in both by turns.
 		The example, a table moved by hand, and Keys only, each as SVG and PNG: the same as on the screen.
 		A phone, or Chrome's device toolbar: an iPhone must not zoom in on a field.
 
 		DECISIONS
-		Changed (the owner's wish, 2026-12-31): the page is split into panes, as every tool with a canvas is, with the code that they share: the header; the SQL at the left and the diagram; and a footer that is used like a window. Until then a column at the left had the SQL, its buttons and the problems, and below 820 px that was above the diagram on a page that scrolled. The diagram has 61 % of a window of 1440 × 900 (84 % without the SQL; before 66 % and 90 %), 87 % at 820 × 1180 (before 51 %) and 79 % at 390 × 844 (before 63 %).
+		Changed (the owner's wish, 2026-12-31): the page is split into panes, as every tool with a canvas is, with the code that they share: the header; the SQL at the left and the diagram; and a footer. Until then a column at the left had the SQL, its buttons and the problems, and below 820 px that was above the diagram on a page that scrolled. The diagram has 61 % of a window of 1440 × 900 (84 % without the SQL; before 66 % and 90 %), 87 % at 820 × 1180 (before 51 %) and 79 % at 390 × 844 (before 63 %).
 		Decided with it: the SQL keeps the width that a person drags; no other pane of these tools has that. Below 840 px it is the footer's first tab. Nothing is open there after a reload; Write SQL, in the empty diagram, opens it.
 		Decided with it: the problems are a tab of the footer, with how many there are, in the color of the worst.
-		Decided with it: Open, Auto layout and Export are in the header, and on a phone in ⋯, where Load example always is. Zoom, Fit and Keys only are in the footer's row.
+		Decided with it: Open, Auto layout and Export are in the header, and on a phone in ⋯, where Load example always is. There, ⋯ stays open while Export opens from it (the owner's wish for every such menu, later that day). Zoom, Fit and Keys only are in the footer's row.
 		Decided with it: no site bar, as in the other two; ⋯ links back to web_tools. The tool's name, and that nothing is uploaded, are in the diagram while it is empty.
+		Changed (the owner's wish, 2026-12-31): the footer is open or minimized. ✕ minimizes it, and the edge that drags its height is there in both. For a day it was used like a window, with ✕ − +, and could be hidden and maximized too.
 		Limit: a window that crosses 840 px, such as an iPad that is turned, moves the text field in the page, and what Ctrl + Z goes back to is lost with that. The text, the caret and the scrolling stay.
 	*/
 
@@ -4874,7 +4870,6 @@
 			return;
 		}
 
-		Footer.restore();
 		select_table(table.key);
 		center_on(table.key);
 	}
@@ -5403,7 +5398,6 @@ ALTER TABLE "post_tags"
 		saved_positions = {};
 		selected_key = "";
 		fit_pending = true;
-		Footer.restore();
 		show_files();
 		save_state();
 
@@ -5568,7 +5562,6 @@ ALTER TABLE "post_tags"
 	});
 
 	function arrange(places) {
-		Footer.restore();
 		saved_positions = places;
 		render_diagram();
 		fit_view();
@@ -5592,9 +5585,7 @@ ALTER TABLE "post_tags"
 	document.addEventListener("keydown", function (event) {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest("input, textarea") !== null) return;
 
-		if (event.key === "Escape") {
-			if (!Panes.close_menu() && !Footer.restore()) select_table('');
-		}
+		if (event.key === "Escape") select_table('');
 		// On a keyboard of another alphabet, the key at the place of J
 		else if (event.key.toLowerCase() === 'j' || (event.code === "KeyJ" && event.key > '\u007f')) Footer.toggle();
 	});
@@ -5658,8 +5649,6 @@ ALTER TABLE "post_tags"
 		],
 		changed: show_active_tab
 	});
-	Panes.add_menu(document.getElementById("export_menu"), document.getElementById("export_button"));
-	Panes.add_menu(document.getElementById("main_menu"), document.getElementById("menu_button"));
 
 	viewport_place = viewport.getBoundingClientRect();
 	const viewport_observer = new ResizeObserver(measure_viewport);

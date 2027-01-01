@@ -14,7 +14,7 @@
 <meta name="theme-color" content="#0e0f12">
 
 <link rel="stylesheet" href="../../styles/core.css">
-<link rel="stylesheet" href="../../styles/panes.css?v=1">
+<link rel="stylesheet" href="../../styles/panes.css?v=3">
 <style>
 	/* The page is split into panes, as that of every tool with a canvas (AGENTS.md, Design): styles/panes.css lays them out. This is what is in them. */
 
@@ -804,7 +804,7 @@
 
 <!-- The panes (Scripts/Panes/Panes.js): the header; the tools, the board and its style; the footer. There is no site bar (AGENTS.md, Decisions): ⋯ links back to web_tools. -->
 <header class="pane bar top_bar" aria-label="Board and file">
-	<button type="button" class="board_button" id="board_button" aria-expanded="false" aria-controls="board_menu" title="Boards">
+	<button type="button" class="board_button" id="board_button" popovertarget="board_menu" title="Boards">
 		<span class="board_name" id="board_name">Board</span>
 		<svg class="glyph" aria-hidden="true"><use href="../../SVG/chevron_down.svg#svg"></use></svg>
 	</button>
@@ -814,7 +814,7 @@
 	<button type="button" class="icon" id="paste_button" aria-label="Paste" title="Paste (Ctrl + V)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/paste.svg#svg"></use></svg></button>
 	<span class="space"></span>
 	<button type="button" id="style_button" aria-pressed="true" title="Show the style beside the board">Style</button>
-	<button type="button" class="icon" id="menu_button" aria-label="More" aria-expanded="false" aria-controls="main_menu" title="Open, save, export"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
+	<button type="button" class="icon" id="menu_button" aria-label="More" popovertarget="main_menu" title="Open, save, export"><svg class="glyph" aria-hidden="true"><use href="../../SVG/more.svg#svg"></use></svg></button>
 </header>
 <input type="file" id="file_input" accept=".json,application/json" hidden>
 
@@ -982,7 +982,7 @@
 	<textarea id="format_text" readonly spellcheck="false" aria-label="File format"></textarea>
 </section>
 
-<section class="menu panel board_menu" id="board_menu" aria-label="Boards" hidden>
+<section class="menu panel board_menu" id="board_menu" aria-label="Boards" popover>
 	<div class="field stacked">
 		<span>Board name</span>
 		<input type="text" id="board_rename" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Board name">
@@ -998,18 +998,17 @@
 	</div>
 </section>
 
-<section class="menu panel" id="export_menu" aria-label="Export" hidden>
-	<p class="export_scope" id="export_scope"></p>
-	<label class="export_option"><input type="checkbox" id="export_background">Include background</label>
-	<button type="button" class="menu_row" id="export_png">Export PNG</button>
-	<button type="button" class="menu_row" id="export_svg">Export SVG</button>
-	<button type="button" class="menu_row" id="export_copy">Copy as PNG</button>
-</section>
-
-<section class="menu more_menu panel" id="main_menu" aria-label="More" hidden>
+<section class="menu more_menu" id="main_menu" aria-label="More" popover>
 	<button type="button" class="menu_row" id="open_button" title="Open a saved .json canvas"><svg class="glyph" aria-hidden="true"><use href="../../SVG/open_folder.svg#svg"></use></svg>Open…</button>
 	<button type="button" class="menu_row" id="save_button" title="Save as .json (Ctrl + S)"><svg class="glyph" aria-hidden="true"><use href="../../SVG/save.svg#svg"></use></svg>Save</button>
-	<button type="button" class="menu_row" id="png_button" aria-expanded="false" aria-controls="export_menu" title="Export the selection, or the whole board"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export…</button>
+	<button type="button" class="menu_row" id="png_button" popovertarget="export_menu" title="Export the selection, or the whole board"><svg class="glyph" aria-hidden="true"><use href="../../SVG/export.svg#svg"></use></svg>Export<svg class="glyph" aria-hidden="true"><use href="../../SVG/chevron_right.svg#svg"></use></svg></button>
+	<section class="menu panel" id="export_menu" aria-label="Export" popover>
+		<p class="export_scope" id="export_scope"></p>
+		<label class="export_option"><input type="checkbox" id="export_background">Include background</label>
+		<button type="button" class="menu_row" id="export_png">Export PNG</button>
+		<button type="button" class="menu_row" id="export_svg">Export SVG</button>
+		<button type="button" class="menu_row" id="export_copy">Copy as PNG</button>
+	</section>
 	<div class="rule"></div>
 	<button type="button" class="menu_row danger" id="clear_button"><svg class="glyph" aria-hidden="true"><use href="../../SVG/trash.svg#svg"></use></svg>Clear the board</button>
 	<div class="rule"></div>
@@ -1053,14 +1052,14 @@
 
 <script src="../../Scripts/Backgrounds/Background.js"></script>
 <script src="../../SVG/SVGs.js"></script>
-<script src="../../Scripts/Panes/Footer.js?v=1"></script>
-<script src="../../Scripts/Panes/Panes.js?v=1"></script>
+<script src="../../Scripts/Panes/Footer.js?v=2"></script>
+<script src="../../Scripts/Panes/Panes.js?v=3"></script>
 <script>
 	/*
 		PROTOCOL: infinite_canvas
 		Read /AGENTS.md first. This block adds the rules specific to this tool.
 		Update it in the same change whenever any of it stops being true.
-		Outside this script: /Scripts/Backgrounds/Background.js, the canvas backgrounds shared by the site (presets, settings, painting, SVG); /SVG, the site's SVG library, whose list (SVGs.js) gives the icons for boards and whose files the buttons show; /styles/panes.css with /Scripts/Panes, the layout in panes of every tool with a canvas (the panes, the footer that is used like a window, the menus). Their headers explain them. What is improved there is improved in the other tools too.
+		Outside this script: /Scripts/Backgrounds/Background.js, the canvas backgrounds shared by the site (presets, settings, painting, SVG); /SVG, the site's SVG library, whose list (SVGs.js) gives the icons for boards and whose files the buttons show; /styles/panes.css with /Scripts/Panes, the layout in panes of every tool with a canvas (the panes, the footer, the menus). Their headers explain them. What is improved there is improved in the other tools too.
 
 		THE AI FORMAT SPEC COMES FIRST
 		"Format for AI" (format_spec() in "file format for AI") is the protocol other AIs read to write boards for this app.
@@ -1119,7 +1118,6 @@
 		The background belongs to the board: its IndexedDB record and its .json. It is not an undo step, like the board's name and camera.
 		Sizes in world units scale with zoom; on-screen chrome (titles, handles, shadows) is sized in screen pixels.
 		Panes alone says which panes show and where they stand. The board's pane gets another place and size with them: measure_viewport() then keeps what it shows where it is in the window, and draws it at once.
-		Nobody sees the board while the footer is maximized. What shows something on it calls Footer.restore() first, and a key that acts on what is there does nothing (covered_keys, covered_commands).
 		Pencil draws; once a pen is seen, fingers only pan and pinch. Keep this palm-rejection model.
 		An icon's drawing is a file that loads after the page. Code that needs it asks board_icon() and either waits for entry.ready (exports) or draws without it until it is there (the board).
 		Colors are stored as lowercase hex, #rrggbb or #rrggbbaa. complete_element normalizes them on load; SVG export writes them through paint(), which splits alpha into an opacity attribute.
@@ -1165,11 +1163,12 @@
 		Copy and paste: the buttons with the pencil and a finger, and Ctrl + C, X, V and D. A surface holding a flow keeps its arrows; a paste after panning away lands in view; paste on another board and in another tab; the Paste button pastes a screenshot.
 		Save, then open the .json as a new board; PNG and SVG export match the screen.
 		Open the "Format for AI" text, check the change is described, and open the example board it contains.
-		The panes, at 1440 × 900, 1180 × 820, 820 × 1180, 390 × 844 and 667 × 375: each tab; the footer minimized, maximized and hidden, by its buttons, J and Escape; its edge dragged with the mouse, a finger and the arrows; the style hidden and back. What is drawn never moves in the window, and no frame is blank. A reload keeps what is hidden and the footer's height, and nothing is open in it. The window made narrower and wider while a tab, a menu and a text are open. An open text stays where it belongs then, and when the wheel moves or zooms the board.
+		The panes, at 1440 × 900, 1180 × 820, 820 × 1180, 390 × 844 and 667 × 375: each tab; the footer minimized by ✕, J, the tab that shows and its edge, and open again by J, a tab and its edge; that edge dragged with the mouse, a finger and the arrows; the style hidden and back. What is drawn never moves in the window, and no frame is blank. A reload keeps what is hidden and the footer's height, and nothing is open in it. The window made narrower and wider while a tab, a menu and a text are open. An open text stays where it belongs then, and when the wheel moves or zooms the board.
 		The icon library: pick an icon, place it, pick the next; Enter in the search takes the first one; I opens and closes it.
 		Slow loading (network throttling in the developer tools): the panes are there from the first moment, with a light that goes over them.
 		Two tabs with one board: draw and move in both by turns, undo in both, close one, delete the board in one. Each shows what the other did, and nothing is lost after a reload.
 		No room left: in Chrome's developer tools, Application, Storage, simulate a quota of 0 MB and reload. Draw: the notice says so and gives a file. New, the menu ("not saved") and switching still work; with the quota off again everything is saved.
+		The menus, at 1440 × 900 and 390 × 844, with the mouse, a finger and the keyboard: Export from ⋯, which stays open. Escape closes one after the other; a choice, ⋯ and a press on the board close both.
 		Keyboard only: Tab through the panes, a menu opened and closed, Enter and Space on its buttons, the arrows on a slider. After a press on the board the arrows move the selection, into a surface and out of it; a held arrow is one undo step. Ctrl + Z and the tools' letters with a Russian keyboard.
 		Files: a picture and a .json dropped on the board and beside it, also let go at once in Safari; an SVG picture, zoomed in, in both exports and after a reload; a board named in another alphabet saved to a file.
 		A phone, or Chrome's device toolbar: a text written on the board at 50% zoom, and the names in the style pane and the board menu. An iPhone must not zoom in.
@@ -1180,15 +1179,17 @@
 		Removed: the lock tool; two- and three-finger tap undo and redo.
 		Removed: surface list and presentation mode; align and distribute. Tried and not wanted.
 		Removed: renaming surfaces by double-tapping the title or pressing Enter. The name field in the style pane is the only way.
-		Changed (the owner's wish, 2026-12-31; on 2026-12-11 this tool was to keep its own layout): the page is split into panes, as circuit_simulator's is: the header; the tools at the left, the board, its style at the right; and a footer that is used like a window, with hide, minimize, maximize and a height that is dragged. Until then a sidebar of 224px at the left held all of it, which left the board 166px on a phone. The board has 67 % of a window of 1440 × 900 (81 % without the style; before 81 %), 80 % at 820 × 1180 (before 70 %) and 68 % at 390 × 844 (before 41 %).
+		Changed (the owner's wish, 2026-12-31; on 2026-12-11 this tool was to keep its own layout): the page is split into panes, as circuit_simulator's is: the header; the tools at the left, the board, its style at the right; and a footer with a height that is dragged (it was used like a window at first; see below). Until then a sidebar of 224px at the left held all of it, which left the board 166px on a phone. The board has 67 % of a window of 1440 × 900 (81 % without the style; before 81 %), 80 % at 820 × 1180 (before 70 %) and 68 % at 390 × 844 (before 41 %).
 		Decided with it: the style stays beside the board while nothing is selected, where circuit_simulator's comes with the selection. Something is selected and let go all the time here: the board would change its size with every tap, and the pane would cover what was tapped at the right. Its ✕ hides it, and Style in the header brings it back. Below 840px it is the footer's first tab, and a selection never opens it.
 		Decided with it: the icon library, the background and the format for AI are tabs of the footer. The library was a card over the board that closed with each pick; now it stays, so that several icons are placed one after the other. The background was a menu, and the format a dialog. Nothing is open after a reload, so that the board has the room.
 		Decided with it: zoom, Fit and Snap are in the footer's row at the right, and Clear is in ⋯. Open, Save and Export were in the header, and only on a phone in ⋯; later that day they moved there at every width, as in circuit_simulator (the owner's wish). A line stands between them and Clear, which has Undo.
 		Decided with it: no site bar, as in circuit_simulator; ⋯ links back to web_tools.
 		Changed (the owner's wish, 2026-12-31): the styles and the script of the panes, which were in this file for a day, are shared by all tools with a canvas, so that what is improved in one is improved in the others. They are asked for with ?v= and a number, since a browser keeps a file for ten minutes and longer, and an old one would leave a new page unstyled (the header of Panes.js).
+		Changed (the owner's wish, 2026-12-31): the footer is open or minimized. ✕ minimizes it, where it hid the row too, and the edge that drags its height is there in both. Hide and maximize are gone, and with them the button that brought a hidden footer back, and the keys that did nothing while the board was covered.
 		Kept: the board menu as it was. That each circuit has its own Duplicate and Delete is for circuit_simulator only (the owner, 2026-12-30).
 		Changed: the labels of fields are in --ink_soft, as in circuit_simulator. In --ink_faint their contrast was 3:1.
 		Changed: Escape closes a menu first, and only the next one clears the selection.
+		Changed (the owner's wish, 2026-12-31, for every menu that opens from another one): ⋯ stays open while Export opens beside it, or on a phone under its row. Export's menu took the place of ⋯ until then, and with ⋯ went what one had just come from.
 		Kept: sizes are sliders (pen size, line width, font size), not presets.
 		Removed: the watercolor brush. Tried and not wanted. Strokes saved with it open as the plain pen.
 		Fountain pen: a ribbon from a fixed flat nib on spline-smoothed points (smooth_points), not a pressure outline whose width follows direction; that looked like a marker, not a nib.
@@ -2069,7 +2070,6 @@
 	}
 
 	function after_history() {
-		Footer.restore();
 		reindex();
 		prune_selection();
 		refresh_panel();
@@ -4008,7 +4008,6 @@
 
 	function clear_canvas() {
 		if (!elements.length) return;
-		Footer.restore();
 		finish_everything();
 		begin_change();
 		elements = [];
@@ -4058,21 +4057,11 @@
 		return signs[event.code] || event.code.replace(/^(Key|Digit)/, '').toLowerCase();
 	}
 
-	// What a key still does while the footer covers the board, alone and with Ctrl or ⌘. Nobody would see what the others do to it. A tool, undo, redo and a paste bring the board back.
-	const covered_keys = new Set(["escape", 'j']);
-	for (const item of tools) covered_keys.add(item.key);
-	const covered_commands = new Set(['z', 'y', 's', 'c', 'v']);
-
 	window.addEventListener("keydown", function (event) {
 		if (editable_target(event.target)) return;
 		const command = event.ctrlKey || event.metaKey;
 		const key = shortcut_key(event);
 		if (control_key(event.target, key)) return;
-		if (Footer.maximized && !(command ? covered_commands : covered_keys).has(key)) {
-			// Nor what the browser does with it: a bookmark.
-			if (command && key === 'd') event.preventDefault();
-			return;
-		}
 
 		if (key === " ") {
 			event.preventDefault();
@@ -4131,7 +4120,6 @@
 			delete_selection();
 		}
 		else if (key === "escape") {
-			if (Panes.close_menu() || Footer.restore()) return;
 			if (action) abort_action();
 			close_color_picker();
 			selection.clear();
@@ -4218,7 +4206,6 @@
 	}
 
 	function set_tool(id, keep_selection) {
-		Footer.restore();
 		if (editing) commit_editor();
 		tool = id;
 		if (!keep_selection && id !== "select") selection.clear();
@@ -5176,7 +5163,7 @@
 
 	/*
 		/Scripts/Panes shows them and lays them out, as in every tool with a
-		canvas: Panes knows which are open, and Footer is the window at the
+		canvas: Panes knows which are open, and Footer has the row at the
 		bottom. The style stands beside the board, or below 840px in the footer.
 		The icons, the background and the format for AI are always there. This
 		has what is this tool's own about them.
@@ -5211,8 +5198,6 @@
 		// It stands beside what opened it, which may be elsewhere now, or gone.
 		changed: close_color_picker
 	});
-
-	Panes.add_menu(document.getElementById("main_menu"), document.getElementById("menu_button"));
 
 	// ---------- images ----------
 
@@ -5569,7 +5554,7 @@
 	});
 
 	document.addEventListener("cut", function (event) {
-		if (editable_target(event.target) || Footer.maximized || !copy_selection()) return;
+		if (editable_target(event.target) || !copy_selection()) return;
 		event.preventDefault();
 		event.clipboardData.setData("text/plain", clipboard_payload());
 		remove_copied();
@@ -6055,7 +6040,6 @@
 
 	// Opens a record of the store or of the list, or a new one. What the board that was open has not saved yet stays in kept.
 	function load_board(record) {
-		Footer.restore();
 		finish_everything();
 		if (board && content_changed()) kept.set(board.id, { record: board_record(), saved: saved });
 		const left = kept.get(record.id) || take_left(record);
@@ -6170,20 +6154,19 @@
 			time.className = "time";
 			time.textContent = record.id === board.id ? "open" : kept.has(record.id) ? "not saved" : relative_time(record.updated);
 			row.append(name, time);
-			row.addEventListener("click", function () {
-				Panes.close_menu();
-				switch_board(record.id);
-			});
+			row.addEventListener("click", function () { switch_board(record.id); });
 			rows.push(row);
 		}
 		document.getElementById("board_list").replaceChildren(...rows);
 		board_rename.value = board.name;
-		Panes.open_menu(board_menu, board_button);
+		board_menu.showPopover({ source: board_button });
 	}
 
-	board_button.addEventListener("click", function () {
-		if (board_menu.hidden) open_board_menu();
-		else Panes.close_menu();
+	// The button's press closes the menu by itself, but opens it only once the list is there.
+	board_button.addEventListener("click", function (event) {
+		if (board_menu.matches(":popover-open")) return;
+		event.preventDefault();
+		open_board_menu();
 	});
 
 	board_rename.addEventListener("input", function () {
@@ -6193,23 +6176,15 @@
 	});
 
 	board_rename.addEventListener("keydown", function (event) {
-		if (event.key === "Enter" || event.key === "Escape") Panes.close_menu();
+		if (event.key !== "Enter") return;
+		// The focus goes back to the button, and this Enter would press it.
+		event.preventDefault();
+		board_menu.hidePopover();
 	});
 
-	document.getElementById("board_new").addEventListener("click", function () {
-		Panes.close_menu();
-		new_board();
-	});
-
-	document.getElementById("board_duplicate").addEventListener("click", function () {
-		Panes.close_menu();
-		duplicate_board();
-	});
-
-	document.getElementById("board_delete").addEventListener("click", function () {
-		Panes.close_menu();
-		delete_board();
-	});
+	document.getElementById("board_new").addEventListener("click", new_board);
+	document.getElementById("board_duplicate").addEventListener("click", duplicate_board);
+	document.getElementById("board_delete").addEventListener("click", delete_board);
 
 	// ---------- background ----------
 
@@ -6593,7 +6568,8 @@
 		download(new Blob([markup], { type: "image/svg+xml" }), board_slug() + ".svg");
 	}
 
-	Panes.add_menu(document.getElementById("export_menu"), document.getElementById("png_button"), function () {
+	document.getElementById("export_menu").addEventListener("beforetoggle", function (event) {
+		if (event.newState !== "open") return;
 		finish_everything();
 		document.getElementById("export_scope").textContent = selection.size ? "Exports the selection" : "Exports the whole board";
 	});

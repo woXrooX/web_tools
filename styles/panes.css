@@ -19,7 +19,7 @@ body {
 /* ---------- the page ---------- */
 
 /*
-	--edge is around all panes, and --pane_gap between two. --head is how high the header is, --bar the footer's row, and --tool what is open under it: --open once a person has dragged the footer's edge (Footer.js), or else --usual. It keeps 106px at least, and leaves the canvas 120px, or a fifth of a page that is lower.
+	--edge is around all panes, and --pane_gap between two. --head is how high the header is, --bar the footer's row, and --tool what is open under it: --footer_dragged while a person drags the footer's edge, --footer_height once that is done (Footer.js), or else --usual. It keeps --least, and leaves the canvas 120px, or a fifth of a page that is lower.
 */
 body {
 	--edge: 12px;
@@ -27,7 +27,8 @@ body {
 	--head: 44px;
 	--bar: 44px;
 	--usual: clamp(min(200px, 45%), 30%, 380px);
-	--tool: var(--open, var(--usual));
+	--least: 106px;
+	--tool: var(--footer_dragged, var(--footer_height, var(--usual)));
 	position: fixed;
 	inset: 0;
 	display: grid;
@@ -45,12 +46,7 @@ body {
 }
 
 body.footer_open {
-	grid-template-rows: auto auto minmax(min(120px, 20%), 1fr) auto minmax(106px, var(--tool));
-}
-
-/* Maximized, the footer lies over all that is under the header. What it covers keeps its place and size, so that nothing has moved when it shows again. */
-body.footer_maximized {
-	grid-template-rows: auto auto minmax(min(120px, 20%), 1fr) calc(var(--bar) + var(--pane_gap)) minmax(106px, var(--tool));
+	grid-template-rows: auto auto minmax(min(120px, 20%), 1fr) auto minmax(var(--least), var(--tool));
 }
 
 /* The tabs are under the rest of the footer's row (Footer.js). */
@@ -319,7 +315,7 @@ body.tabs_under {
 	overflow-y: auto;
 }
 
-/* ---------- the footer: its row, with the buttons of a window, the tabs and what moves the view (Footer.js) ---------- */
+/* ---------- the footer: its row, with ✕, the tabs and what moves the view (Footer.js) ---------- */
 
 .footer_row {
 	grid-area: row;
@@ -329,27 +325,21 @@ body.tabs_under {
 	margin-top: var(--pane_gap);
 }
 
-/* Hide, minimize and maximize, as at the corner of a window: a small round button each, in a larger place for a finger. */
-.footer_window,
-.view_controls {
-	display: flex;
-	flex: none;
-}
-
-.bar .footer_window button {
+/* What minimizes it: a small round button, in a larger place for a finger. While it is minimized the place stays empty, so that the tabs don't move. */
+.bar .footer_close {
 	min-width: 28px;
 	padding: 0;
 }
 
-.bar .footer_window button:hover {
+.bar .footer_close:hover {
 	background: transparent;
 }
 
-.bar .footer_window button[aria-pressed="true"] {
-	background: var(--accent_wash);
+body:not(.footer_open) .footer_close {
+	visibility: hidden;
 }
 
-.footer_window .glyph {
+.footer_close .glyph {
 	width: 18px;
 	height: 18px;
 	padding: 2px;
@@ -358,17 +348,13 @@ body.tabs_under {
 	color: var(--ink);
 }
 
-.footer_window button[aria-pressed="true"] .glyph {
-	background: none;
-}
-
-.footer_window button:hover .glyph {
+.footer_close:hover .glyph {
 	background: var(--ink_soft);
 	color: var(--page);
 }
 
 @media (any-pointer: coarse) {
-	.bar .footer_window button {
+	.bar .footer_close {
 		min-width: 36px;
 	}
 }
@@ -427,8 +413,11 @@ body.tabs_under {
 	height: 14px;
 }
 
-.footer_tabs .away:hover {
-	color: var(--ink);
+/* Not for a finger: Chrome gives a tap to the nearest thing that a pointer over it changes, and half of a short tab was its ✕. */
+@media (hover: hover) {
+	.footer_tabs .away:hover {
+		color: var(--ink);
+	}
 }
 
 .footer_rule {
@@ -451,28 +440,20 @@ body.tabs_under .footer_tabs {
 }
 
 .view_controls {
+	display: flex;
+	flex: none;
 	gap: 2px;
 }
 
-/* The way back to a footer that is hidden, set apart. */
-.footer_show {
-	margin-left: 4px;
-}
-
-/* The row's top edge, in the gap above it: what drags the height of what is open, unless that is maximized. */
+/* The row's top edge, in the gap above it: what drags the footer's height. */
 .footer_edge {
 	position: absolute;
 	right: 0;
 	bottom: calc(100% - 4px);
 	left: 0;
-	display: none;
 	height: calc(var(--pane_gap) + 4px);
 	cursor: ns-resize;
 	touch-action: none;
-}
-
-body.footer_open:not(.footer_maximized) .footer_edge {
-	display: block;
 }
 
 .footer_edge::after {
@@ -533,61 +514,6 @@ body.footer_open .footer_row {
 	border-radius: var(--radius) var(--radius) 0 0;
 }
 
-/* Maximized, in one line, as what moves the view goes with the canvas that it is for. */
-body.footer_maximized .footer_row {
-	grid-area: main-start / 1 / main-end / -1;
-	align-self: start;
-	z-index: 6;
-	flex-wrap: nowrap;
-	height: 44px;
-	margin-top: 0;
-}
-
-body.footer_maximized .footer_tabs {
-	flex-basis: auto;
-	order: 0;
-}
-
-body.footer_maximized .footer_pane {
-	grid-area: main-start / 1 / -1 / -1;
-	z-index: 6;
-	margin-top: 44px;
-}
-
-body.footer_maximized .view_controls {
-	display: none;
-}
-
-body.footer_maximized .tool_rail,
-body.footer_maximized .left_pane,
-body.footer_maximized .right_pane,
-body.footer_maximized .viewport {
-	visibility: hidden;
-}
-
-/* Hidden, only what moves the view is left of it, over the canvas, and with it the way back. */
-body.footer_hidden .footer_row {
-	display: contents;
-}
-
-body.footer_hidden .footer_edge,
-body.footer_hidden .footer_window,
-body.footer_hidden .footer_tabs,
-body:not(.footer_hidden) .footer_show {
-	display: none;
-}
-
-body.footer_hidden .view_controls {
-	grid-area: main;
-	place-self: end;
-	z-index: 4;
-	margin: 8px;
-	padding: 4px;
-	border-radius: var(--radius);
-	background: var(--surface);
-	box-shadow: var(--shadow);
-}
-
 /* What scrolls and does not all fit fades at the side where there is more of it (Footer.fade). */
 .tools::-webkit-scrollbar,
 .footer_tabs::-webkit-scrollbar {
@@ -620,7 +546,7 @@ body.footer_hidden .view_controls {
 
 /* ---------- over the panes: menus and messages ---------- */
 
-/* A menu comes and goes under what it opens from (Panes.open_menu). */
+/* A menu comes and goes under what it opens from, or beside the menu that it opens from. It is a popover (Panes.js), but not in circuit_simulator (Surfaces.js). */
 .menu {
 	position: fixed;
 	top: calc(var(--edge) + var(--head) + var(--pane_gap));
@@ -630,11 +556,18 @@ body.footer_hidden .view_controls {
 	gap: 2px;
 	width: 208px;
 	max-height: calc(100% - var(--head) - var(--pane_gap) - 2 * var(--edge));
+	margin: 0;
 	padding: 8px;
 	overflow-y: auto;
+	border: 0;
 	border-radius: var(--radius);
 	background: var(--surface);
 	box-shadow: var(--shadow_deep);
+	color: inherit;
+}
+
+.menu[popover]:not(:popover-open) {
+	display: none;
 }
 
 .menu .menu_row {
@@ -653,7 +586,8 @@ body.footer_hidden .view_controls {
 	text-decoration: none;
 }
 
-.menu .menu_row:hover {
+.menu .menu_row:hover,
+.menu .menu_row:has(+ .menu:popover-open) {
 	background: var(--raised);
 	color: var(--ink);
 }
@@ -664,13 +598,18 @@ body.footer_hidden .view_controls {
 	color: var(--ink_faint);
 }
 
+/* The chevron of a row that opens another menu. */
+.menu .menu_row .glyph + .glyph {
+	margin-left: auto;
+}
+
 /* Red only for what destroys. */
 .menu .menu_row.danger,
 .menu .menu_row.danger .glyph {
 	color: var(--danger);
 }
 
-/* A short message, over the canvas's lower edge, and above what moves the view where that is there too. */
+/* A short message, over the canvas's lower edge. */
 .toast {
 	grid-area: main;
 	place-self: end center;
@@ -691,14 +630,6 @@ body.footer_hidden .view_controls {
 
 .toast button {
 	flex: none;
-}
-
-body.footer_hidden .toast {
-	margin-bottom: 60px;
-}
-
-body.footer_maximized .toast {
-	grid-area: main-start / 1 / -1 / -1;
 }
 
 /* ---------- while the page loads ---------- */
@@ -732,11 +663,6 @@ body.loading .pane::after {
 	}
 }
 
-/* A row that is hidden has no place of its own, and the light would go over the whole page. */
-body.loading.footer_hidden .footer_row::after {
-	display: none;
-}
-
 /* The tabs come with the scripts. On a phone they will be under the rest of the row. */
 @media (max-width: 599px) and (min-height: 521px) {
 	body.loading {
@@ -762,8 +688,7 @@ body.loading.footer_hidden .footer_row::after {
 /* What is pressed or open is told by the shade of its ground alone: 1.3 to 1 from that of the others, where WCAG 2.2 asks for 3 to 1 (1.4.11). So here it has a line at its lower edge too. */
 @media (prefers-contrast: more) {
 	.bar button.on,
-	.footer_tabs button[aria-selected="true"],
-	.bar .footer_window button[aria-pressed="true"] {
+	.footer_tabs button[aria-selected="true"] {
 		box-shadow: inset 0 -2px 0 var(--accent);
 	}
 }

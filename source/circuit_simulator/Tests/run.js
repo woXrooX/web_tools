@@ -27,7 +27,7 @@
 	and of the computer on them (cells.js), then the tests of the debugger (debugger.js), then the tests of going back in time (past.js), then the tests of SPICE netlists, out to
 	ngspice and in from others (netlists.js), then the tests of scripts, which run the examples of their documentation (scripts.js), then the
 	tests of circuits as links (links.js), then the tests of pictures, of the parts list and of the print layout (pictures.js), then the tests of explanations (explaining.js), then the tests of the guided labs (lessons.js),
-	then the tests of the keyboard (keyboard.js), then the tests of what a screen reader says (speech.js), then the tests of contrast (contrast.js), then the tests of what the analog engine may leave out (leaving_out.js), then the tests of how the page loads its files (loading.js), then the tests of the footer as a window (footer.js), then the tests of one circuit in several tabs (store.js). From gates.js on they draw their circuits with draw.js. A test may take its time and answer later (a promise).
+	then the tests of the keyboard (keyboard.js), then the tests of what a screen reader says (speech.js), then the tests of contrast (contrast.js), then the tests of what the analog engine may leave out (leaving_out.js), then the tests of how the page loads its files (loading.js), then the tests of the footer (footer.js), then the tests of one circuit in several tabs (store.js). From gates.js on they draw their circuits with draw.js. A test may take its time and answer later (a promise).
 
 	Usage: node Tests/run.js [test id ...]
 	It works from any folder, since files are found from this file's place. With test ids, only those tests run.

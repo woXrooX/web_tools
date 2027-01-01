@@ -19,9 +19,6 @@ class Keys {
 	// The way that . and , go, and whether wide: [direction, wide], by what they type.
 	static #walks = new Map([['.', [1, false]], [',', [-1, false]], ['>', [1, true]], ['<', [-1, true]], [':', [1, true]], [';', [-1, true]]]);
 	static #arrows = new Map([["arrowleft", [-1, 0]], ["arrowright", [1, 0]], ["arrowup", [0, -1]], ["arrowdown", [0, 1]]]);
-	// What a key still does while the footer covers the boards, alone and with Ctrl or ⌘ (covered).
-	static #covered = new Set([' ', 'n', 'u', 'i', 'g', 'l', 'j', '?', "escape", '/', 'b', 'v', 'h', 'w', 'p', 'm', 't']);
-	static #covered_commands = new Set(['z', 'y', 's', 'c', 'v']);
 
 
 	/////////// APIs
@@ -55,14 +52,6 @@ class Keys {
 	// Whether a key, as of gives it, may do its work while the focus is where it is; on_board, whether that is a board (see the header).
 	static allowed(key, on_board) {
 		return this.anywhere || on_board || key.length > 1;
-	}
-
-	/*
-		Whether a key, as of gives it, does its work while the footer is over the boards (Footer.js): one that runs the circuit, undoes, saves, copies or says something, and one that brings something onto the boards, a tool, the parts, another view or what
-		is pasted, for which they get their room back. The others act on what is there, as Delete on the selection, and nobody would see it.
-	*/
-	static covered(key, command) {
-		return (command ? this.#covered_commands : this.#covered).has(key);
 	}
 
 

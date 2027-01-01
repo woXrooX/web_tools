@@ -1,5 +1,5 @@
 /*
-	circuit_simulator: tests of the footer as a window (the shared Scripts/Panes/Footer.js, with Tabs.js and Surfaces.js; the owner's wish, 2026-12-28), run by run.js in Node.
+	circuit_simulator: tests of the footer (the shared Scripts/Panes/Footer.js, with Tabs.js and Surfaces.js; open or minimized, the owner's wish, 2026-12-31), run by run.js in Node.
 
 	The three classes run as they stand, on a page that only has what they ask for and lays its panes out as the shared styles/panes.css does: what shows after each press, what the page's styles are told, what the browser keeps, where a drag of the top edge leaves it, and what of all that is open closes as another circuit opens. Then the page and its styles are read: the row's parts in
 	their order, and the names that the scripts and the page have in common. How it looks, and that a finger, the Pencil and the keyboard get to it, was tried in browsers (protocol: MANUAL TESTS).
@@ -39,7 +39,12 @@ class FakeElement {
 	parent = null;
 	children = [];
 	classes = new Set();
-	style = { values: new Map(), setProperty: (name, value) => this.style.values.set(name, value) };
+	style = {
+		values: new Map(),
+		setProperty: (name, value) => this.style.values.set(name, value),
+		getPropertyValue: (name) => this.style.values.get(name) || '',
+		removeProperty: (name) => this.style.values.delete(name)
+	};
 	classList = {
 		add: (name) => this.classes.add(name),
 		remove: (name) => this.classes.delete(name),
@@ -86,8 +91,6 @@ class FakeElement {
 		this.markup = text;
 	}
 
-	insertAdjacentHTML() {}
-
 	append(...children) {
 		for (const child of children) {
 			child.parent = this;
@@ -113,6 +116,10 @@ class FakeElement {
 
 	getAttribute(name) {
 		return this.#attributes.has(name) ? this.#attributes.get(name) : null;
+	}
+
+	removeAttribute(name) {
+		this.#attributes.delete(name);
 	}
 
 	addEventListener(type, listener) {
@@ -161,7 +168,7 @@ class FakeElement {
 }
 
 /*
-	A page with the footer, its places and nothing else, in a window of a size. Its panes: the header and the footer's row are 44 px high, with 8 px between two panes and 12 px around them; the boards keep 120 px, and the open tool 106 px, whatever --open asks for; without one it has with the row 36 % of the page.
+	A page with the footer, its places and nothing else, in a window of a size. Its panes: the header and the footer's row are 44 px high, with 8 px between two panes and 12 px around them; the boards keep 120 px, and the open tool 106 px, whatever height is asked for; without one it has with the row 36 % of the page, and the parts below 840 px 72 %.
 */
 class FakePage {
 	/////////////////////////// Object
@@ -222,7 +229,7 @@ class FakePage {
 					return limit === "max" ? page[side] <= pixels : page[side] >= pixels;
 				} };
 			},
-			getComputedStyle: () => ({ paddingTop: "12px", paddingBottom: "12px", marginLeft: "8px", marginRight: "8px" }),
+			getComputedStyle: () => ({ paddingTop: "12px", paddingBottom: "12px", marginLeft: "8px", marginRight: "8px", getPropertyValue: () => "106px" }),
 			requestAnimationFrame: (work) => work(),
 			localStorage: {
 				getItem: (key) => this.kept.has(key) ? this.kept.get(key) : null,
@@ -238,12 +245,11 @@ class FakePage {
 		const [surfaces, tabs, footer] = vm.runInNewContext(footer_source + surfaces_source + read("JavaScript", "Tabs.js") + "\n[Surfaces, Tabs, Footer];", globals);
 		[this.surfaces, this.tabs, this.footer] = [surfaces, tabs, footer];
 		for (const [id, place, escape] of [["scope", "bottom"], ["sweep", "bottom"], ["debugger", "bottom"], ["memory", "bottom"], ["program", "bottom"], ["microcode", "bottom"], ["levels", "bottom"], ["speed", "bottom"], ["script", "bottom"], ["status", "bottom"], ["explain", "bottom"], ["picker", "left", true], ["lessons", "left"], ["selection", "right"], ["circuits", "top_left", true], ["menu", "top_right", true]])
-			surfaces.define(id, { place: place, label: id, escape: escape, render: (body, { title }) => this.titles.set(id, title) });
+			surfaces.define(id, { place: place, label: id, escape: escape, tall: id === "picker", render: (body, { title }) => this.titles.set(id, title) });
 		const { row, left, right, bottom, top_left, top_right, under_run, hint, over, tools, board } = elements;
 		if (!viewing) {
 			tabs.start(row, (id) => surfaces.open(id));
-			const [hide, minimize, maximize] = row.querySelector(".footer_window").children;
-			Object.assign(elements, { edge: row.querySelector(".footer_edge"), hide: hide, minimize: minimize, maximize: maximize, tabs: row.querySelector(".footer_tabs"), show: row.querySelector(".footer_show") });
+			Object.assign(elements, { edge: row.querySelector(".footer_edge"), close: row.querySelector(".footer_close"), tabs: row.querySelector(".footer_tabs") });
 		}
 		surfaces.start({ places: { left: left, right: right, bottom: bottom, top_left: top_left, top_right: top_right, under_run: under_run }, hint: hint, over: over, tools: tools, board: board }, null, () => '');
 	}
@@ -266,10 +272,9 @@ class FakePage {
 		this.tab(id).tell("click");
 	}
 
-	// What shows in the footer, and what it is besides: "scope", "scope maximized", "none", "none hidden".
+	// What shows in the footer, or "none", and whether it is known that a person has minimized it: "scope", "none", "none minimized".
 	state() {
-		const { hidden, maximized } = this.footer;
-		return (this.surfaces.front() || "none") + (maximized ? " maximized" : '') + (hidden ? " hidden" : '');
+		return (this.surfaces.front() || "none") + (this.footer.down ? " minimized" : '');
 	}
 
 	// The names that the page's styles go by, of the footer.
@@ -284,7 +289,9 @@ class FakePage {
 	tool() {
 		if (!this.surfaces.front()) return 0;
 		const room = this.height - 24;
-		const [, percent, row] = /^calc\((.+)% - (\d+)px\)$/.exec(this.body.style.values.get("--open") || "calc(36% - 44px)");
+		const { style, classes } = this.body;
+		const [kept, usual] = classes.has("footer_tall") ? ["--footer_height_tall", "calc(72% - 44px)"] : ["--footer_height", "calc(36% - 44px)"];
+		const [, percent, row] = /^calc\((.+)% - (\d+)px\)$/.exec(style.getPropertyValue("--footer_dragged") || style.getPropertyValue(kept) || usual);
 		return Math.min(room - 44 - 8 - 120 - 8 - 44, Math.max(106, percent / 100 * room - row));
 	}
 
@@ -298,118 +305,90 @@ class FakePage {
 
 function tests(lookup) {
 	const { check, same, near } = draw.tools(lookup);
-	const [hidden_key, height_key] = ["web_tools.circuit_simulator.footer", "web_tools.circuit_simulator.footer_height"];
+	const [down_key, height_key, tall_key] = ["web_tools.circuit_simulator.footer", "web_tools.circuit_simulator.footer_height", "web_tools.circuit_simulator.footer_height_tall"];
 
 	return [
 		{
-			id: "footer_window",
+			id: "footer_minimized",
 			group: "Footer",
-			title: "Hide, minimize, maximize, and back",
-			about: "Each button of the window, pressed again, takes back what it did. A tool that was maximized is so again once it is brought back. A footer that a person has hidden stays away when a circuit opens, and comes back with what a person opens, with what it showed last, or, below 840 px, for as long as something is selected. Nothing is over the boards once something else is to be seen there.",
+			title: "Minimized, and back",
+			about: "✕, J and a press on the tab that shows minimize it, J and a tab bring it back. Once a person has minimized it, it stays so when a circuit opens, and when the page does, until a person opens something in it. Below 840 px it is also open for as long as something is selected.",
 			run: () => {
 				const checks = [];
 				const page = new FakePage();
 				const { footer, surfaces, tabs } = page;
+				const { edge } = page.elements;
 				const now = (words, wanted) => checks.push(same(words, page.state(), wanted));
 				now("At the start", "none");
 				page.press_tab("scope");
 				now("Its tab", "scope");
-				checks.push(same("Its tab: the page's styles", page.told(), "open"));
+				checks.push(same("Its tab: the page's styles", page.told(), "open"), same("Its tab: the edge is of", edge.getAttribute("aria-controls"), surfaces.body_id("scope")));
 				page.press_tab("scope");
-				now("Its tab again", "none");
-				page.press("minimize");
-				now("Minimize, pressed again", "scope");
-				page.press("maximize");
-				now("Maximize", "scope maximized");
-				checks.push(same("Maximize: the page's styles", page.told(), "maximized open"), same("Maximize: its button", page.elements.maximize.getAttribute("aria-pressed") + ' ' + page.elements.maximize.dataset.hint, "true Restore"));
+				now("Its tab again", "none minimized");
+				checks.push(same("Minimized: the page's styles", page.told(), "none"), same("Minimized: the edge is of", edge.getAttribute("aria-controls"), null), same("Minimized: said aloud", edge.getAttribute("aria-valuenow") + ", " + edge.getAttribute("aria-valuetext"), "0, Minimized"), same("Minimized: what the browser keeps", page.kept.get(down_key), "hidden"));
+				footer.toggle();
+				now("J", "scope");
+				checks.push(same("J: what the browser keeps", page.kept.has(down_key), false));
+				footer.toggle();
+				now("J again", "none minimized");
 				page.press_tab("memory");
-				now("Another tab", "memory maximized");
-				page.press("minimize");
-				now("Minimize", "none");
-				checks.push(same("Minimize: its button", page.elements.minimize.getAttribute("aria-pressed") + ' ' + page.elements.minimize.dataset.hint, "true Restore · J"));
+				now("Another tab", "memory");
+				page.press("close");
+				now("✕", "none minimized");
 				footer.toggle();
-				now("J", "memory maximized");
-				page.press("maximize");
-				now("Maximize, pressed again", "memory");
-				checks.push(same("Maximize, pressed again: its button", page.elements.maximize.getAttribute("aria-pressed") + ' ' + page.elements.maximize.dataset.hint, "false Maximize"));
-				page.press("minimize");
-				page.press("maximize");
-				now("Maximize, from its row", "memory maximized");
-				checks.push(same("The boards have their room back", footer.restore() + ' ' + page.state(), "true memory"), same("Once more", footer.restore() + ' ' + page.state(), "false memory"));
+				now("J, after ✕", "memory");
 
-				page.press("hide");
-				now("Hide", "none hidden");
-				checks.push(same("Hide: the page's styles", page.told(), "hidden"), same("Hide: what the browser keeps", page.kept.get(hidden_key), "hidden"));
+				page.press("close");
 				tabs.offer("sweep");
-				now("A circuit with a sweep opens", "none hidden");
-				page.press("show");
-				now("Tools", "sweep");
-				checks.push(same("Tools: what the browser keeps", page.kept.has(hidden_key), false));
-				page.press("hide");
+				now("Minimized, a circuit with a sweep opens", "none minimized");
 				footer.toggle();
-				now("Hide, then J", "sweep");
-				page.press("minimize");
-				page.press("hide");
-				page.press("show");
-				now("Hidden while it was minimized, and back", "none");
-				page.press("hide");
-				surfaces.open("debugger");
-				now("Hide, then a person opens the debugger", "debugger");
+				now("J, after that", "sweep");
 				tabs.offer("scope");
-				now("A circuit with a scope opens", "scope");
-				page.press("maximize");
-				page.press("hide");
-				page.press("show");
-				now("Hidden while it was maximized, and back", "scope maximized");
-
+				now("Open, a circuit with a scope opens", "scope");
+				page.press("close");
+				surfaces.open("debugger");
+				now("Minimized, a person opens the debugger", "debugger");
+				surfaces.close("debugger");
+				now("It closes by itself", "none");
+				tabs.offer("scope");
+				now("Then a circuit with a scope opens", "scope");
 				surfaces.open("menu");
-				now("A menu, over it", "scope maximized");
+				now("A menu, over it", "scope");
 				surfaces.close("menu");
-				surfaces.open("lessons");
-				now("Something opens beside the boards", "scope");
-				page.press("maximize");
-				surfaces.open("lessons", { behind: true });
-				now("And is drawn again behind it", "scope maximized");
-				tabs.forget();
-				now("Another circuit", "scope");
-				page.press("maximize");
-				surfaces.close("scope");
-				now("What was maximized closes", "none");
-				page.press_tab("levels");
-				now("The next tool", "levels");
 
 				// What belongs to a selection has a tab for as long as its circuit is there, with the name that it had last.
 				const count = () => page.elements.tabs.children.length;
 				const before = count();
-				page.press("hide");
+				page.press("close");
 				surfaces.open("explain");
-				now("Hidden, then Explain it", "explain");
+				now("Minimized, then Explain it", "explain");
 				checks.push(same("Its tab, and the line before it", count() - before, 2));
 				page.titles.get("explain")("Explained: R1");
 				page.press_tab("levels");
 				checks.push(same("Another tool, and its tab says", page.tab("explain").querySelector(".name").textContent, "Explained: R1"));
 				tabs.forget();
 				surfaces.close("explain");
-				page.press("minimize");
-				page.press("minimize");
-				now("In another circuit, Minimize brings back", "levels");
+				page.press("close");
+				footer.toggle();
+				now("In another circuit, J brings back", "levels");
 				checks.push(same("Its tab in another circuit", count() - before, 0));
 
 				// Below 840 px what opens beside the boards elsewhere is in the footer.
 				const narrow = new FakePage({ width: 820, height: 1180 });
-				narrow.press("hide");
-				checks.push(same("820 px, hidden", narrow.state() + ", " + narrow.told(), "none hidden, hidden"));
+				narrow.press_tab("scope");
+				narrow.press("close");
+				checks.push(same("820 px, minimized", narrow.state() + ", " + narrow.told(), "none minimized, none"));
 				narrow.surfaces.open("selection");
-				checks.push(same("820 px, something is selected", narrow.state() + ", " + narrow.told(), "selection hidden, open"));
+				checks.push(same("820 px, something is selected", narrow.state() + ", " + narrow.told(), "selection minimized, open"));
 				narrow.surfaces.close("selection");
-				checks.push(same("820 px, nothing is", narrow.state() + ", " + narrow.told(), "none hidden, hidden"));
+				checks.push(same("820 px, nothing is", narrow.state() + ", " + narrow.told(), "none minimized, none"));
 				narrow.surfaces.open("lessons");
-				narrow.press("minimize");
-				checks.push(same("820 px, minimized with a lab behind its tab", narrow.state() + ", " + narrow.told(), "none, none"));
-				narrow.press("maximize");
-				checks.push(same("820 px, maximized from there", narrow.state(), "lessons maximized"));
+				narrow.press("close");
+				checks.push(same("820 px, minimized with a lab behind its tab", narrow.state() + ", " + narrow.told(), "none minimized, none"));
+				narrow.footer.toggle();
+				checks.push(same("820 px, J", narrow.state(), "lessons"));
 				narrow.surfaces.open("picker");
-				checks.push(same("820 px, the parts take its place", narrow.state(), "picker maximized"));
+				checks.push(same("820 px, the parts take its place", narrow.state() + ", " + narrow.told(), "picker, open tall"));
 
 				// The tabs, 500 px of them, have a line of their own where the row has no room for all of them, in a window that is narrow. In one that is low too, only where the row has room for no more than one.
 				for (const [words, size, room, wanted] of [["820 px, room for all", { width: 820 }, 700, false], ["820 px, too little", { width: 820 }, 600, true], ["820 px, too little, 400 px high", { width: 820, height: 400 }, 300, false], ["820 px, hardly any, 400 px high", { width: 820, height: 400 }, 200, true], ["840 px, too little", { width: 840 }, 200, false]]) {
@@ -421,21 +400,25 @@ function tests(lookup) {
 				}
 
 				// As the page opens again, and in the page that only shows a circuit.
-				const again = new FakePage({ kept: new Map([[hidden_key, "hidden"]]) });
-				checks.push(same("Hidden, and the page opens again", again.state() + ", " + again.told(), "none hidden, hidden"));
-				const viewing = new FakePage({ kept: new Map([[hidden_key, "hidden"]]), viewing: true });
-				viewing.surfaces.open("scope");
-				checks.push(same("In the page that only shows a circuit", viewing.state() + ", " + viewing.told(), "scope, open"), same("There it changes nothing for the tool", viewing.kept.get(hidden_key), "hidden"));
+				const again = new FakePage({ kept: new Map([[down_key, "hidden"]]) });
+				again.tabs.offer("scope");
+				checks.push(same("Minimized, and the page opens again with a scope", again.state() + ", " + again.told(), "none minimized, none"));
+				const viewing = new FakePage({ kept: new Map([[down_key, "hidden"]]), viewing: true });
+				viewing.tabs.offer("scope");
+				checks.push(same("In the page that only shows a circuit", viewing.state() + ", " + viewing.told(), "scope, open"));
 
-				// With the keyboard, the focus is on what is there.
+				// ✕ goes with what it closes: with the keyboard, the focus is on the tab that brings it back.
 				const keys = new FakePage();
 				keys.by_keys = true;
-				keys.press_tab("scope");
-				keys.elements.hide.focus();
-				keys.press("hide");
-				checks.push(same("By the keyboard, hidden: the focus is on the way back", keys.focused === keys.elements.show, true));
-				keys.press("show");
-				checks.push(same("By the keyboard, and back: the focus", keys.focused.id, "footer_tab_scope"));
+				keys.press_tab("memory");
+				keys.elements.close.focus();
+				keys.press("close");
+				checks.push(same("✕ by the keyboard: the focus", keys.focused.id, "footer_tab_memory"));
+				keys.by_keys = false;
+				keys.press_tab("memory");
+				keys.elements.close.focus();
+				keys.press("close");
+				checks.push(same("✕ by a pointer: no tab has the focus", keys.focused === keys.elements.close, true));
 				return checks;
 			}
 		},
@@ -443,7 +426,7 @@ function tests(lookup) {
 			id: "footer_height",
 			group: "Footer",
 			title: "The top edge drags its height",
-			about: "The edge stays under the pointer, and where the page allows no more it waits until the pointer is back. The height is kept as a part of the page's, so another window gives the footer the same part. ↑ and ↓ move it by 24 px, Home and End as far as it goes. A press alone changes nothing.",
+			about: "The edge stays under the pointer, and where the page allows no more it waits until the pointer is back. Under half of the least height the footer is minimized, and from there up again it is back. The height is kept as a part of the page's, so another window gives the footer the same part; the parts have one of their own below 840 px. ↑ and ↓ move it by 24 px, Home and End as far as it goes. A press alone changes nothing.",
 			run: () => {
 				const checks = [];
 				const page = new FakePage();
@@ -466,8 +449,13 @@ function tests(lookup) {
 				checks.push(near("A second finger: the edge moved by", top() - first, 40, 1e-6, "none"));
 				edge.tell("pointermove", { clientY: 10 });
 				checks.push(near("To the page's top: the boards keep", top() - 8 - 64, 120, 1e-6, "none"));
+				const bottom = 900 - 12 - 44 - 3;
+				edge.tell("pointermove", { clientY: bottom - 54 });
+				checks.push(near("54 px over the row alone: the tool keeps", page.tool(), 106, 1e-6, "none"));
+				edge.tell("pointermove", { clientY: bottom - 52 });
+				checks.push(same("52 px", page.state(), "none minimized"));
 				edge.tell("pointermove", { clientY: 895 });
-				checks.push(near("To its lower edge: the tool keeps", page.tool(), 106, 1e-6, "none"));
+				checks.push(same("To the page's lower edge", page.state(), "none minimized"));
 				edge.tell("pointermove", { clientY: first - 3 - 60 });
 				checks.push(near("And back: the edge moved by", top() - first, -60, 1e-6, "none"));
 				checks.push(same("Kept before it is let go", page.kept.has(height_key), false));
@@ -477,9 +465,28 @@ function tests(lookup) {
 				edge.tell("pointermove", { clientY: 300 });
 				checks.push(near("Moved over it after that", top() - first, -60, 1e-6, "none"));
 
-				page.press("minimize");
-				page.press("minimize");
+				page.press("close");
+				page.footer.toggle();
 				checks.push(near("Minimized and back: the edge", top() - first, -60, 1e-6, "none"));
+				// The same by the edge: let go there, the tool has the height from before the drag once it is back.
+				edge.tell("pointerdown", { clientY: top() });
+				edge.tell("pointermove", { clientY: 870 });
+				edge.tell("lostpointercapture");
+				checks.push(same("Dragged down to the row", page.state() + ", " + page.told(), "none minimized, none"), same("Kept then", page.kept.get(height_key), share.toFixed(4)));
+				edge.tell("pointerdown", { clientY: top() });
+				edge.tell("lostpointercapture");
+				checks.push(same("A press on it there", page.state(), "none minimized"));
+				page.footer.toggle();
+				checks.push(near("And back: the edge", top() - first, -60, 1e-6, "none"));
+				page.press("close");
+				edge.tell("pointerdown", { clientY: top() });
+				edge.tell("pointermove", { clientY: top() - 40 });
+				checks.push(same("From the row 40 px up", page.state(), "none minimized"));
+				edge.tell("pointermove", { clientY: 900 - 12 - 44 - 250 });
+				checks.push(same("250 px up", page.state(), "scope"), near("250 px up: the tool", page.tool(), 250, 1e-6, "none"));
+				edge.tell("pointermove", { clientY: first - 60 });
+				edge.tell("lostpointercapture");
+				checks.push(same("Let go: kept", page.kept.get(height_key), share.toFixed(4)));
 				for (const [height, words] of [[900, "The page opens again"], [1300, "In a higher window"]]) {
 					const other = new FakePage({ height: height, kept: page.kept });
 					other.press_tab("debugger");
@@ -491,10 +498,24 @@ function tests(lookup) {
 				}
 
 				const from = page.tool();
-				for (const [key, wanted, words] of [["ArrowUp", from + 24, "↑"], ["ArrowDown", from, "↓"], ["End", 876 - 224, "End"], ["Home", 106, "Home"]]) {
+				for (const [key, wanted, words] of [["ArrowUp", from + 24, "↑"], ["ArrowDown", from, "↓"], ["End", 876 - 224, "End"]]) {
 					edge.tell("keydown", { key: key });
 					checks.push(near(words + ": the tool", page.tool(), wanted, 1e-6, "none"), same(words + ": kept", page.kept.get(height_key), ((wanted + 44) / 876).toFixed(4)));
 				}
+				for (const [key, words] of [["Home", "Home"], ["ArrowDown", "↓ there"]]) {
+					edge.tell("keydown", { key: key });
+					checks.push(same(words, page.state(), "none minimized"));
+				}
+				edge.tell("keydown", { key: "Enter" });
+				checks.push(near("Enter: the tool", page.tool(), 876 - 224, 1e-6, "none"));
+				edge.tell("keydown", { key: "Enter" });
+				edge.tell("keydown", { key: "ArrowUp" });
+				checks.push(near("Enter, then ↑: the tool", page.tool(), 106, 1e-6, "none"));
+				edge.tell("keydown", { key: "ArrowUp" });
+				edge.tell("keydown", { key: "ArrowDown" });
+				checks.push(near("↑ and ↓: the tool", page.tool(), 106, 1e-6, "none"));
+				edge.tell("keydown", { key: "ArrowDown" });
+				checks.push(same("↓ once more", page.state(), "none minimized"));
 				let passed = true;
 				edge.tell("keydown", { key: 'w', preventDefault: () => {
 					passed = false;
@@ -502,6 +523,24 @@ function tests(lookup) {
 					passed = false;
 				} });
 				checks.push(same("Another key goes on to the boards", passed, true));
+
+				// Below 840 px the parts are taller than the tools: each of the two has its own height, and keeps it.
+				const narrow = new FakePage({ width: 820, height: 1180 });
+				const { edge: other_edge } = narrow.elements;
+				narrow.press_tab("scope");
+				const low = narrow.tool();
+				narrow.surfaces.open("picker");
+				checks.push(near("820 px, the parts, of 1156 px", narrow.tool() + 44, 0.72 * 1156, 1e-9, "none"));
+				other_edge.tell("pointerdown", { clientY: 500 });
+				other_edge.tell("pointermove", { clientY: 600 });
+				other_edge.tell("lostpointercapture");
+				checks.push(near("820 px, the parts, dragged 100 px down", narrow.tool() + 44, 0.72 * 1156 - 100, 1e-6, "none"));
+				checks.push(same("820 px, kept", narrow.kept.has(height_key) + ' ' + narrow.kept.get(tall_key), "false " + (0.72 - 100 / 1156).toFixed(4)));
+				narrow.press_tab("scope");
+				checks.push(near("820 px, the scope after that", narrow.tool(), low, 1e-9, "none"));
+				const later = new FakePage({ width: 820, height: 1180, kept: narrow.kept });
+				later.surfaces.open("picker");
+				checks.push(near("820 px, the parts as the page opens again", later.tool() + 44, 0.72 * 1156 - 100, 0.1, "none"));
 				return checks;
 			}
 		},
@@ -528,7 +567,7 @@ function tests(lookup) {
 			id: "footer_page",
 			group: "Footer",
 			title: "The row in the page",
-			about: "The page has the view controls in it, and the shared footer puts the rest around them: from the left the buttons of a window, ✕ − +, and the tabs, and at the end the way back to a hidden footer. The page hides the footer before its scripts are there, by what that keeps, so that it does not show for a moment. Every name that a script gives the page's styles is used there, and none that nobody gives.",
+			about: "The page has the view controls in it, and the shared footer puts the rest before them: ✕ and the tabs, and over them the edge that drags the height. Every name that a script gives the page's styles is used there, and none that nobody gives.",
 			run: () => {
 				const checks = [];
 				const markup = html.slice(html.indexOf(`<section class="pane bar footer_row"`), html.indexOf(`<section class="pane footer_pane place" id="place_bottom"`));
@@ -536,23 +575,17 @@ function tests(lookup) {
 				for (const [, id] of markup.matchAll(/ id="([^"]+)"/g)) ids.push(id);
 				checks.push(same("The row in the page", ids.join(' '), "footer_row view_controls zoom_out zoom_label zoom_in fit_button voltages_button dots_button scope_button sweep_button"));
 				const page = new FakePage();
-				const { row, edge, controls, hide, minimize, maximize, show } = page.elements;
+				const { row, edge, close } = page.elements;
 				const parts = [];
 				for (const child of row.children) parts.push(child.className);
-				checks.push(same("The row with the footer's own", parts.join(' '), "footer_edge footer_window footer_tabs view_controls"), same("The way back is the last of the view controls", controls.lastElementChild === show, true));
-				const names = [];
-				for (const button of [hide, minimize, maximize, show]) names.push(button.getAttribute("aria-label"));
-				checks.push(same("Its buttons", names.join(", "), "Hide, Minimize, Maximize, Show the tools of the circuit"));
+				checks.push(same("The row with the footer's own", parts.join(' '), "footer_edge footer_close footer_tabs view_controls"));
+				checks.push(same("✕: its name, key and hint", close.getAttribute("aria-label") + ", " + close.getAttribute("aria-keyshortcuts") + ", " + close.dataset.hint, "Minimize, J, Minimize · J"));
 				page.press_tab("scope");
 				for (const [name, wanted] of [["role", "separator"], ["tabindex", '0'], ["aria-orientation", "horizontal"], ["aria-label", "Height of the footer"], ["aria-controls", page.surfaces.body_id("scope")]]) checks.push(same("The edge: " + name, edge.getAttribute(name), wanted));
 
-				page.press("hide");
-				const loading = /\tclass Loading \{[\s\S]*?\n\t\}\n/.exec(html)[0];
-				checks.push(same("Hidden, the browser keeps", Array.from(page.kept).join(' '), hidden_key + ",hidden"), check("The page looks for that", loading.includes(`localStorage.getItem("` + hidden_key + `") === "hidden"`), "looked for", "asked by Loading"));
-
 				const styles = read("..", "..", "styles", "panes.css") + /<style>([\s\S]*?)<\/style>/.exec(html)[1];
 				const [given, used] = [new Set(), new Set()];
-				for (const text of [footer_source, surfaces_source, loading])
+				for (const text of [footer_source, surfaces_source])
 					for (const [, name] of text.matchAll(/(?<!element\.classList\.)(?:toggle|classList\.add)\("(footer_[a-z]+)"/g)) given.add(name);
 				for (const [, name] of styles.matchAll(/body[^\s{,]*?\.(footer_[a-z]+)/g)) used.add(name);
 				for (const [, list] of styles.matchAll(/body[^\s{]*?:not\(([^)]*)\)/g))
